@@ -1,4 +1,16 @@
 import QRCode from 'qrcode'
+import {
+  PDFDocument,
+  PDFName,
+  PDFHexString,
+  PDFString,
+  StandardFonts,
+  popGraphicsState,
+  pushGraphicsState,
+  setTextRenderingMode,
+  TextRenderingMode,
+} from '@cantoo/pdf-lib'
+import { encodeImage } from '../src/engine/image/codec'
 import type { RawImage } from '../src/engine/types'
 
 // Generator acak deterministik agar tes stabil.
@@ -158,4 +170,96 @@ export function jpegWithOrientation(img: RawImage, orientation: number, bigEndia
   out.set(seg, 2)
   out.set(jpeg.subarray(2), 2 + seg.length)
   return out
+}
+// ---- Fixture PDF (dibuat dengan @cantoo/pdf-lib) ----
+
+export async function makeTextPdf(opts: { withPhoto?: boolean } = {}): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([600, 800])
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  page.drawText('Curriculum Vitae - Budi Santoso', { x: 50, y: 740, size: 20, font })
+  page.drawText('Pengalaman kerja sepuluh tahun di bidang administrasi.', { x: 50, y: 700, size: 12, font })
+  if (opts.withPhoto) {
+    const jpg = await doc.embedJpg(await encodeImage(makePhoto(1200, 900), 'jpeg', 90))
+    page.drawImage(jpg, { x: 50, y: 300, width: 400, height: 300 })
+  }
+  return doc.save()
+}
+
+export async function makeScanPdf(opts: { pages: number; ocr?: boolean; qr?: string }): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const photo = makePhoto(600, 800)
+  if (opts.qr) {
+    const qr = makeQrImage(opts.qr, 200)
+    for (let y = 0; y < qr.height; y++) {
+      for (let x = 0; x < qr.width; x++) {
+        const s = (y * qr.width + x) * 4
+        const d = ((y + 40) * photo.width + x + 40) * 4
+        for (let c = 0; c < 4; c++) photo.data[d + c] = qr.data[s + c]
+      }
+    }
+  }
+  const jpg = await doc.embedJpg(await encodeImage(photo, 'jpeg', 80))
+  for (let i = 0; i < opts.pages; i++) {
+    const page = doc.addPage([600, 800])
+    page.drawImage(jpg, { x: 0, y: 0, width: 600, height: 800 })
+    if (opts.ocr) {
+      // Teks OCR tak terlihat: render mode 3
+      page.pushOperators(pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Invisible))
+      page.drawText('Surat keterangan hasil pindai', { x: 50, y: 700, size: 14, font })
+      page.pushOperators(popGraphicsState())
+    }
+  }
+  return doc.save()
+}
+
+export async function makeSignedPdf(opts: { objectStreams?: boolean } = {}): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([600, 800])
+  const ctx = doc.context
+  const sigValue = ctx.register(
+    ctx.obj({
+      Type: 'Sig',
+      Filter: 'Adobe.PPKLite',
+      SubFilter: 'adbe.pkcs7.detached',
+      ByteRange: [0, 0, 0, 0],
+      Contents: PDFHexString.of('00'),
+    }),
+  )
+  const field = ctx.register(
+    ctx.obj({
+      Type: 'Annot',
+      Subtype: 'Widget',
+      FT: 'Sig',
+      T: PDFString.of('Signature1'),
+      V: sigValue,
+      Rect: [0, 0, 0, 0],
+      P: page.ref,
+    }),
+  )
+  page.node.set(PDFName.of('Annots'), ctx.obj([field]))
+  doc.catalog.set(PDFName.of('AcroForm'), ctx.obj({ Fields: [field], SigFlags: 3 }))
+  return doc.save({ useObjectStreams: opts.objectStreams ?? false })
+}
+
+export async function makePdfA(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  doc.addPage([600, 800])
+  const xmp =
+    '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/">' +
+    '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
+    '<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">' +
+    '<pdfaid:part>1</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>' +
+    '</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>'
+  const stream = doc.context.stream(xmp, { Type: 'Metadata', Subtype: 'XML' })
+  doc.catalog.set(PDFName.of('Metadata'), doc.context.register(stream))
+  return doc.save()
+}
+
+export async function makeEncryptedPdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  doc.addPage([600, 800])
+  doc.encrypt({ userPassword: 'rahasia', ownerPassword: 'pemilik' })
+  return doc.save()
 }
