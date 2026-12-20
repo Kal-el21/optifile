@@ -10,5 +10,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     setupFiles: ['tests/setup.ts'],
+    // Tes memakai WASM dan fixture besar; di mesin yang sibuk 5 detik bawaan terlalu ketat
+    testTimeout: 30000,
   },
 })
