@@ -10,6 +10,7 @@ export const FLOOR_DPI_SCAN_COLOR = 100 // scan berwarna/abu-abu
 export const FLOOR_DPI_SCAN_BW = 150 // scan hitam-putih
 
 export const MIN_JPEG_QUALITY = 40
+export const PREFERRED_JPEG_QUALITY = 70 // hasil terbaca diutamakan >= ini; turun ke MIN hanya kalau skala sudah di batas
 export const SKIP_MIN_SIDE_PX = 300 // gambar lebih kecil dilewati
 
 export const FEW_COLORS_MAX = 4

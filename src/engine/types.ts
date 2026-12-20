@@ -13,3 +13,13 @@ export class EngineError extends Error {
 }
 
 export type FileKind = 'jpeg' | 'png' | 'webp' | 'heic' | 'avif' | 'pdf'
+
+// Versi hasil yang ditawarkan ke pengguna; tampilan yang menerjemahkan kodenya.
+export type CandidateKind = 'auto' | 'color' | 'gray' | 'bw' | 'whitened' | 'rasterized'
+export type Candidate = {
+  kind: CandidateKind
+  bytes: Uint8Array
+  readable: boolean
+  forced: boolean
+  notes: string[] // kode mesin, mis. 'alpha-flattened'
+}
