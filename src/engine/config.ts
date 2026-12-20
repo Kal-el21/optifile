@@ -1,0 +1,22 @@
+// Angka ambang mesin: nilai awal dari rancangan, disetel lewat uji.
+
+// Langkah otomatis "tidak terlihat bedanya"
+export const AUTO_MIN_DPI = 200
+export const AUTO_JPEG_QUALITY = 85
+
+// Batas bawah resolusi (DPI)
+export const FLOOR_DPI_TEXT_IMAGE = 150 // gambar di halaman berisi teks
+export const FLOOR_DPI_SCAN_COLOR = 100 // scan berwarna/abu-abu
+export const FLOOR_DPI_SCAN_BW = 150 // scan hitam-putih
+
+export const MIN_JPEG_QUALITY = 40
+export const SKIP_MIN_SIDE_PX = 300 // gambar lebih kecil dilewati
+
+export const FEW_COLORS_MAX = 4
+export const FEW_COLORS_COVERAGE = 0.95
+
+export const SCAN_IMAGE_COVERAGE = 0.85 // satu gambar menutupi >= 85% halaman
+export const IMAGE_MIN_SHORT_SIDE_PX = 600 // batas terbaca untuk gambar lepas
+
+// Akhiran nama hasil; sengaja bukan nama aplikasi
+export const OUTPUT_SUFFIX = '-kecil'
