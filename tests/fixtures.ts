@@ -3,6 +3,7 @@ import {
   PDFDocument,
   PDFName,
   PDFHexString,
+  PDFRef,
   PDFString,
   StandardFonts,
   popGraphicsState,
@@ -261,5 +262,69 @@ export async function makeEncryptedPdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
   doc.addPage([600, 800])
   doc.encrypt({ userPassword: 'rahasia', ownerPassword: 'pemilik' })
+  return doc.save()
+}
+
+// ---- Fixture PDF untuk daftar gambar (tingkat rendah) ----
+
+// Halaman 600x800 dengan content stream mentah dan resource XObject yang disebut.
+function addRawPage(doc: PDFDocument, content: string, xobjects: Record<string, PDFRef>) {
+  const ctx = doc.context
+  const page = doc.addPage([600, 800])
+  page.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(content)))
+  page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: xobjects }))
+}
+
+// Gambar yang sama dipakai di dua halaman dengan lebar tampil berbeda.
+export async function makeSharedImagePdf(widths: [number, number]): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const jpg = await doc.embedJpg(await encodeImage(makePhoto(400, 300), 'jpeg', 90))
+  for (const w of widths) doc.addPage([600, 800]).drawImage(jpg, { x: 0, y: 0, width: w, height: w * 0.75 })
+  return doc.save()
+}
+
+// Gambar di dalam Form XObject yang punya /Matrix.
+export async function makeFormImagePdf(matrix: number[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const ctx = doc.context
+  const jpg = await doc.embedJpg(await encodeImage(makePhoto(400, 300), 'jpeg', 90))
+  const form = ctx.register(
+    ctx.flateStream('q 100 0 0 50 0 0 cm /Im0 Do Q', {
+      Type: 'XObject',
+      Subtype: 'Form',
+      BBox: [0, 0, 600, 800],
+      Matrix: matrix,
+      Resources: { XObject: { Im0: jpg.ref } },
+    }),
+  )
+  addRawPage(doc, '/Fm0 Do', { Fm0: form })
+  return doc.save()
+}
+
+// Gambar mentah (tanpa JPEG) dengan ruang warna dan kedalaman bit tertentu.
+export async function makeRawImagePdf(kind: 'bilevel' | 'cmyk', size = 400): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const ctx = doc.context
+  const bilevel = kind === 'bilevel'
+  const bytes = new Uint8Array(bilevel ? (size * size) / 8 : size * size * 4)
+  const img = ctx.register(
+    ctx.flateStream(bytes, {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: size,
+      Height: size,
+      ColorSpace: bilevel ? 'DeviceGray' : 'DeviceCMYK',
+      BitsPerComponent: bilevel ? 1 : 8,
+    }),
+  )
+  addRawPage(doc, 'q 200 0 0 200 0 0 cm /Im0 Do Q', { Im0: img })
+  return doc.save()
+}
+
+// Satu halaman dengan content stream mentah; /Im0 adalah foto 400x300.
+export async function makeContentPdf(content: string): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const jpg = await doc.embedJpg(await encodeImage(makePhoto(400, 300), 'jpeg', 90))
+  addRawPage(doc, content, { Im0: jpg.ref })
   return doc.save()
 }
