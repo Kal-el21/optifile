@@ -1,0 +1,161 @@
+import QRCode from 'qrcode'
+import type { RawImage } from '../src/engine/types'
+
+// Generator acak deterministik agar tes stabil.
+function rng(seed: number) {
+  let s = seed >>> 0
+  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296)
+}
+
+export function makePhoto(w: number, h: number): RawImage {
+  const data = new Uint8ClampedArray(w * h * 4)
+  const rand = rng(42)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4
+      const n = (rand() - 0.5) * 24
+      data[i] = (x / w) * 255 + n
+      data[i + 1] = (y / h) * 255 + n
+      data[i + 2] = ((x + y) / (w + h)) * 255 + n
+      data[i + 3] = 255
+    }
+  }
+  return { data, width: w, height: h }
+}
+
+export function makeQrImage(text: string, size: number): RawImage {
+  const qr = QRCode.create(text, { errorCorrectionLevel: 'M' })
+  const n = qr.modules.size
+  const quiet = 4
+  const total = n + quiet * 2
+  const data = new Uint8ClampedArray(size * size * 4).fill(255)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const mx = Math.floor((x * total) / size) - quiet
+      const my = Math.floor((y * total) / size) - quiet
+      if (mx >= 0 && my >= 0 && mx < n && my < n && qr.modules.get(my, mx)) {
+        const i = (y * size + x) * 4
+        data[i] = data[i + 1] = data[i + 2] = 0
+      }
+    }
+  }
+  return { data, width: size, height: size }
+}
+
+// Pembuat JPEG baseline abu-abu yang sinkron (mozjpeg di WASM bersifat async).
+// Tabel Huffman buatan sendiri: DC 12 simbol berkode 4 bit, AC 162 simbol berkode 8 bit.
+const ZIGZAG = [
+  0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
+  13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52,
+  45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+]
+const AC_SYMBOLS: number[] = [0x00, 0xf0]
+for (let run = 0; run < 16; run++) for (let size = 1; size <= 10; size++) AC_SYMBOLS.push((run << 4) | size)
+const AC_CODE = new Map(AC_SYMBOLS.map((s, i) => [s, i]))
+const COS = Array.from({ length: 64 }, (_, k) => Math.cos((((2 * Math.floor(k / 8) + 1) * (k % 8)) * Math.PI) / 16))
+const Q = 8
+
+function grayJpeg(img: RawImage): Uint8Array {
+  const { width: w, height: h, data } = img
+  const out: number[] = [0xff, 0xd8]
+  const seg = (marker: number, body: number[]) =>
+    out.push(0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff, ...body)
+  seg(0xdb, [0, ...new Array(64).fill(Q)])
+  seg(0xc0, [8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0])
+  const dcCounts = new Array(16).fill(0)
+  dcCounts[3] = 12
+  seg(0xc4, [0x00, ...dcCounts, ...Array.from({ length: 12 }, (_, i) => i)])
+  const acCounts = new Array(16).fill(0)
+  acCounts[7] = AC_SYMBOLS.length
+  seg(0xc4, [0x10, ...acCounts, ...AC_SYMBOLS])
+  seg(0xda, [1, 1, 0x00, 0, 63, 0])
+
+  let acc = 0
+  let nbits = 0
+  const put = (code: number, len: number) => {
+    for (let i = len - 1; i >= 0; i--) {
+      acc = (acc << 1) | ((code >> i) & 1)
+      if (++nbits === 8) {
+        out.push(acc)
+        if (acc === 0xff) out.push(0)
+        acc = 0
+        nbits = 0
+      }
+    }
+  }
+  const sizeOf = (v: number) => (v === 0 ? 0 : 32 - Math.clz32(Math.abs(v)))
+  const putVal = (v: number, s: number) => put(v < 0 ? v + (1 << s) - 1 : v, s)
+
+  let prevDc = 0
+  const block = new Float64Array(64)
+  for (let by = 0; by < Math.ceil(h / 8); by++) {
+    for (let bx = 0; bx < Math.ceil(w / 8); bx++) {
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          const i = (Math.min(h - 1, by * 8 + y) * w + Math.min(w - 1, bx * 8 + x)) * 4
+          block[y * 8 + x] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2] - 128
+        }
+      }
+      const coef = new Array<number>(64)
+      for (let v = 0; v < 8; v++) {
+        for (let u = 0; u < 8; u++) {
+          let sum = 0
+          for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) sum += block[y * 8 + x] * COS[x * 8 + u] * COS[y * 8 + v]
+          const cu = u === 0 ? Math.SQRT1_2 : 1
+          const cv = v === 0 ? Math.SQRT1_2 : 1
+          coef[v * 8 + u] = Math.round((sum * cu * cv) / 4 / Q)
+        }
+      }
+      const z = ZIGZAG.map((k) => coef[k])
+      const diff = z[0] - prevDc
+      prevDc = z[0]
+      const ds = sizeOf(diff)
+      put(ds, 4)
+      putVal(diff, ds)
+      let run = 0
+      for (let k = 1; k < 64; k++) {
+        if (z[k] === 0) {
+          run++
+          continue
+        }
+        while (run > 15) {
+          put(AC_CODE.get(0xf0)!, 8)
+          run -= 16
+        }
+        const s = Math.min(10, sizeOf(z[k]))
+        put(AC_CODE.get((run << 4) | s)!, 8)
+        putVal(Math.max(-1023, Math.min(1023, z[k])), s)
+        run = 0
+      }
+      if (run > 0) put(AC_CODE.get(0x00)!, 8)
+    }
+  }
+  if (nbits) put(0x7f, 8 - nbits)
+  out.push(0xff, 0xd9)
+  return Uint8Array.from(out)
+}
+
+// Menyisipkan segmen APP1 EXIF minimal (satu entri Orientation) ke JPEG buatan sendiri.
+export function jpegWithOrientation(img: RawImage, orientation: number, bigEndian = false): Uint8Array {
+  const jpeg = grayJpeg(img)
+  const tiff = new Uint8Array(26)
+  const dv = new DataView(tiff.buffer)
+  const le = !bigEndian
+  tiff.set([bigEndian ? 0x4d : 0x49, bigEndian ? 0x4d : 0x49])
+  dv.setUint16(2, 42, le)
+  dv.setUint32(4, 8, le)
+  dv.setUint16(8, 1, le) // jumlah entri
+  dv.setUint16(10, 0x0112, le) // tag Orientation
+  dv.setUint16(12, 3, le) // tipe SHORT
+  dv.setUint32(14, 1, le)
+  dv.setUint16(18, orientation, le)
+  const body = new Uint8Array([...new TextEncoder().encode('Exif\0\0'), ...tiff])
+  const seg = new Uint8Array(4 + body.length)
+  seg.set([0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 0xff])
+  seg.set(body, 4)
+  const out = new Uint8Array(jpeg.length + seg.length)
+  out.set(jpeg.subarray(0, 2))
+  out.set(seg, 2)
+  out.set(jpeg.subarray(2), 2 + seg.length)
+  return out
+}

@@ -18,3 +18,30 @@ if (!('ImageData' in globalThis)) {
   }
   ;(globalThis as any).ImageData = ImageDataPolyfill
 }
+
+// Di Node, WASM jSquash tidak bisa di-fetch dari URL berkas; beri modul dari disk.
+// Di browser, bundler yang mengurusnya (src/engine tidak berisi kode Node).
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { init as initJpegDec } from '@jsquash/jpeg/decode.js'
+import { init as initJpegEnc } from '@jsquash/jpeg/encode.js'
+import { init as initPngDec } from '@jsquash/png/decode.js'
+import { init as initPngEnc } from '@jsquash/png/encode.js'
+import { init as initWebpDec } from '@jsquash/webp/decode.js'
+import { init as initWebpEnc } from '@jsquash/webp/encode.js'
+import { init as initAvifDec } from '@jsquash/avif/decode.js'
+import { init as initAvifEnc } from '@jsquash/avif/encode.js'
+
+const require = createRequire(import.meta.url)
+const wasm = (spec: string) => new WebAssembly.Module(readFileSync(require.resolve(spec)))
+
+await Promise.all([
+  initJpegDec(wasm('@jsquash/jpeg/codec/dec/mozjpeg_dec.wasm')),
+  initJpegEnc(wasm('@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm')),
+  initPngDec(wasm('@jsquash/png/codec/pkg/squoosh_png_bg.wasm') as any),
+  initPngEnc(wasm('@jsquash/png/codec/pkg/squoosh_png_bg.wasm') as any),
+  initWebpDec(wasm('@jsquash/webp/codec/dec/webp_dec.wasm')),
+  initWebpEnc(wasm('@jsquash/webp/codec/enc/webp_enc_simd.wasm')), // Node 24 mendukung SIMD
+  initAvifDec(wasm('@jsquash/avif/codec/dec/avif_dec.wasm')),
+  initAvifEnc(wasm('@jsquash/avif/codec/enc/avif_enc.wasm')),
+])
