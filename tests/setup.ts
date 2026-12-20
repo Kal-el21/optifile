@@ -31,6 +31,7 @@ import { init as initWebpDec } from '@jsquash/webp/decode.js'
 import { init as initWebpEnc } from '@jsquash/webp/encode.js'
 import { init as initAvifDec } from '@jsquash/avif/decode.js'
 import { init as initAvifEnc } from '@jsquash/avif/encode.js'
+import { initResize } from '@jsquash/resize'
 
 const require = createRequire(import.meta.url)
 const wasm = (spec: string) => new WebAssembly.Module(readFileSync(require.resolve(spec)))
@@ -44,4 +45,5 @@ await Promise.all([
   initWebpEnc(wasm('@jsquash/webp/codec/enc/webp_enc_simd.wasm')), // Node 24 mendukung SIMD
   initAvifDec(wasm('@jsquash/avif/codec/dec/avif_dec.wasm')),
   initAvifEnc(wasm('@jsquash/avif/codec/enc/avif_enc.wasm')),
+  initResize(wasm('@jsquash/resize/lib/resize/pkg/squoosh_resize_bg.wasm') as any),
 ])
