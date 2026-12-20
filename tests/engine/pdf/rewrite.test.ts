@@ -32,7 +32,10 @@ describe('decodePdfImage', () => {
     expect(e.filter).toBe('FlateDecode')
     const img = (await decodePdfImage(doc, e))!
     const src = makePhoto(320, 320)
-    for (let i = 0; i < src.data.length; i++) if (i % 4 !== 3) expect(img.data[i]).toBe(src.data[i])
+    // Bandingkan sekaligus (bukan expect per piksel, yang lambat sekali)
+    let beda = 0
+    for (let i = 0; i < src.data.length; i++) if (i % 4 !== 3 && img.data[i] !== src.data[i]) beda++
+    expect(beda).toBe(0)
   })
 
   for (const [kind, comps] of [['png', 1], ['png', 3], ['tiff', 1], ['tiff', 3]] as const) it(`predictor ${kind}, ${comps} komponen: piksel persis sama`, async () => {
@@ -154,17 +157,22 @@ describe('replacePdfImage', () => {
   it('/Mask stream, /OC, /StructParent ikut terjaga dengan ref yang sama', async () => {
     const doc = await load(await makeTextPdf({ withPhoto: true }))
     const [e] = listImages(doc)
+    const smask = doc.context.register(doc.context.stream(new Uint8Array(4), { Type: 'XObject', Subtype: 'Image', Width: 2, Height: 2, ColorSpace: 'DeviceGray', BitsPerComponent: 8 }))
     const mask = doc.context.register(doc.context.stream(new Uint8Array(8), { Type: 'XObject', Subtype: 'Image', Width: 8, Height: 1, ImageMask: true, BitsPerComponent: 1 }))
     const oc = doc.context.register(doc.context.obj({ Type: 'OCG', Name: 'Lapisan' }))
     const d = dictOf(doc, e)
+    d.set(key('SMask'), smask)
     d.set(key('Mask'), mask)
     d.set(key('OC'), oc)
+    d.set(key('Metadata'), doc.context.register(doc.context.stream('<xmp/>', { Type: 'Metadata', Subtype: 'XML' })))
     d.set(key('StructParent'), doc.context.obj(3))
     const small = await resize((await decodePdfImage(doc, e))!, 480, 360)
     expect(await replacePdfImage(doc, e, { mode: 'jpeg-color', image: small, quality: 70 })).toBeLessThan(e.byteLength)
     const d2 = dictOf(doc, e)
     expect(d2.get(key('Mask'))).toBe(mask)
     expect(d2.get(key('OC'))).toBe(oc)
+    expect(d2.has(key('Metadata'))).toBe(false)
+    expect(d2.has(key('SMask'))).toBe(true)
     expect((d2.lookup(key('StructParent')) as any).asNumber()).toBe(3)
   })
 
@@ -176,6 +184,38 @@ describe('replacePdfImage', () => {
     expect(n).toBe(e.byteLength)
     const [e2] = listImages(doc)
     expect([e2.width, e2.byteLength]).toEqual([e.width, e.byteLength])
+  })
+})
+
+describe('sisa metadata di byte file', () => {
+  const MARKER = 'GPS-RAHASIA-123'
+  const has = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes).includes(MARKER)
+
+  async function withMarkers() {
+    const doc = await load(await makeTextPdf({ withPhoto: true }))
+    const xmp = () => doc.context.register(doc.context.stream(`<xmp>${MARKER}</xmp>`, { Type: 'Metadata', Subtype: 'XML' }))
+    const page = doc.getPage(0).node
+    page.set(key('Metadata'), xmp())
+    page.set(key('PieceInfo'), doc.context.register(doc.context.obj({ Data: MARKER })))
+    const [e] = listImages(doc)
+    dictOf(doc, e).set(key('Metadata'), xmp())
+    expect(has(await doc.save({ useObjectStreams: false }))).toBe(true) // fixture memang berisi penanda
+    return { doc, e }
+  }
+
+  it('strip: penanda hilang dari byte hasil', async () => {
+    const { doc } = await withMarkers()
+    stripPdfMetadata(doc)
+    expect(has(await doc.save({ useObjectStreams: false }))).toBe(false)
+  })
+
+  it('replacePdfImage: XMP gambar lama tidak tertinggal di byte hasil', async () => {
+    const { doc, e } = await withMarkers()
+    const small = await resize((await decodePdfImage(doc, e))!, 480, 360)
+    await replacePdfImage(doc, e, { mode: 'jpeg-color', image: small, quality: 70 })
+    const bytes = new TextDecoder('latin1').decode(await doc.save({ useObjectStreams: false }))
+    // Halaman belum di-strip, jadi penanda halaman (XMP + PieceInfo) masih ada; XMP gambar harus sudah hilang.
+    expect(bytes.split(MARKER).length - 1).toBe(2) // XMP halaman + PieceInfo halaman
   })
 })
 
@@ -191,5 +231,27 @@ describe('stripPdfMetadata', () => {
     expect(re.getAuthor()).toBeUndefined()
     expect(re.getTitle()).toBeUndefined()
     expect(re.catalog.has(key('Metadata'))).toBe(false)
+  })
+
+  it('tanggal, kunci kustom, Metadata halaman/gambar, dan PieceInfo ikut hilang', async () => {
+    const doc = await load(await makeTextPdf({ withPhoto: true }))
+    const xmp = () => doc.context.register(doc.context.stream('<xmp/>', { Type: 'Metadata', Subtype: 'XML' }))
+    const info = doc.context.lookup(doc.context.trailerInfo.Info) as PDFDict
+    info.set(key('CreationDate'), doc.context.obj('D:20200101000000Z'))
+    info.set(key('LokasiKustom'), doc.context.obj('Jakarta'))
+    const page = doc.getPage(0).node
+    page.set(key('Metadata'), xmp())
+    page.set(key('PieceInfo'), doc.context.obj({ Aplikasi: {} }))
+    const [e] = listImages(doc)
+    dictOf(doc, e).set(key('Metadata'), xmp())
+    stripPdfMetadata(doc)
+    // updateMetadata:false: kalau tidak, pdf-lib menulis Producer/tanggal sendiri saat memuat
+    const re = await PDFDocument.load(await savePdf(doc), { updateMetadata: false })
+    const rinfo = re.context.lookup(re.context.trailerInfo.Info)
+    expect(rinfo === undefined || (rinfo as PDFDict).keys().length === 0).toBe(true)
+    expect(re.getPage(0).node.has(key('Metadata'))).toBe(false)
+    expect(re.getPage(0).node.has(key('PieceInfo'))).toBe(false)
+    const [e2] = listImages(re)
+    expect(dictOf(re, e2).has(key('Metadata'))).toBe(false)
   })
 })

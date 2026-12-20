@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from '@cantoo/pdf-lib'
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream } from '@cantoo/pdf-lib'
 import { unzlibSync, zlibSync } from 'fflate'
 import decodeJpeg from '@jsquash/jpeg/decode.js'
 import encodeJpeg from '@jsquash/jpeg/encode.js'
@@ -159,9 +159,9 @@ export async function replacePdfImage(doc: PDFDocument, e: ImageEntry, r: Replac
   }
   if (bytes.length >= oldSize) return oldSize
 
-  // Salin dict lama; hanya kunci yang tidak berlaku lagi yang dibuang (Mask, OC, StructParent, SMask, dst. ikut terjaga).
+  // Salin dict lama (XMP /Metadata gambar ikut dibuang: bisa berisi lokasi); hanya kunci yang tidak berlaku lagi yang dibuang (Mask, OC, StructParent, SMask, dst. ikut terjaga).
   const dict = old.dict.clone(doc.context)
-  for (const k of ['Filter', 'DecodeParms', 'Decode', 'DL', 'Length', 'Width', 'Height', 'BitsPerComponent', 'ColorSpace']) dict.delete(name(k))
+  for (const k of ['Filter', 'DecodeParms', 'Decode', 'DL', 'Length', 'Width', 'Height', 'BitsPerComponent', 'ColorSpace', 'Metadata']) dict.delete(name(k))
   if (dict.lookup(name('Mask')) instanceof PDFArray) dict.delete(name('Mask'))
   const next = doc.context.stream(bytes, attrs)
   for (const [k, v] of dict.entries()) if (!next.dict.has(k)) next.dict.set(k, v)
@@ -169,14 +169,32 @@ export async function replacePdfImage(doc: PDFDocument, e: ImageEntry, r: Replac
   const cs = old.dict.get(name('ColorSpace'))
   const keepCs = r.mode === 'jpeg-color' ? e.colorSpace === 'DeviceRGB' || e.colorSpace === 'ICCBased:3' : r.mode === 'jpeg-gray' && e.colorSpace === 'ICCBased:1'
   if (cs && keepCs) next.dict.set(name('ColorSpace'), cs)
+  const xmp = old.dict.get(name('Metadata'))
   doc.context.assign(e.ref, next)
+  if (xmp instanceof PDFRef) doc.context.delete(xmp) // XMP lama tidak boleh tertinggal di file
   return bytes.length
 }
 
+// Mengosongkan seluruh Info (termasuk tanggal dan kunci kustom) dan membuang XMP /Metadata
+// serta /PieceInfo dari semua dict dan stream dict di dokumen.
 export function stripPdfMetadata(doc: PDFDocument): void {
   const info = doc.context.lookup(doc.context.trailerInfo.Info)
-  if (info instanceof PDFDict) for (const k of ['Title', 'Author', 'Subject', 'Keywords', 'Creator', 'Producer']) info.delete(name(k))
-  doc.catalog.delete(name('Metadata'))
+  if (info instanceof PDFDict) for (const k of info.keys()) info.delete(k)
+  // Ref yang dilepas dikumpulkan dulu lalu dihapus dari konteks: pdf-lib menulis semua objek
+  // tak terpakai juga, jadi tanpa ini isi XMP tetap ada di byte hasil.
+  // Batasan: untuk /PieceInfo hanya objek yang dirujuk langsung yang dihapus, bukan isi di dalamnya.
+  const orphans: PDFRef[] = []
+  const strip = (d: PDFDict | null) => {
+    if (!d) return
+    for (const k of ['Metadata', 'PieceInfo']) {
+      const v = d.get(name(k))
+      if (v instanceof PDFRef) orphans.push(v)
+      d.delete(name(k))
+    }
+  }
+  for (const [, obj] of doc.context.enumerateIndirectObjects()) strip(obj instanceof PDFDict ? obj : obj instanceof PDFStream ? obj.dict : null)
+  strip(doc.catalog)
+  for (const ref of orphans) doc.context.delete(ref)
 }
 
 export function savePdf(doc: PDFDocument): Promise<Uint8Array> {
