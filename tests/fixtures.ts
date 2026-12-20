@@ -11,6 +11,7 @@ import {
   setTextRenderingMode,
   TextRenderingMode,
 } from '@cantoo/pdf-lib'
+import { zlibSync } from 'fflate'
 import { encodeImage } from '../src/engine/image/codec'
 import type { RawImage } from '../src/engine/types'
 
@@ -326,5 +327,80 @@ export async function makeContentPdf(content: string): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
   const jpg = await doc.embedJpg(await encodeImage(makePhoto(400, 300), 'jpeg', 90))
   addRawPage(doc, content, { Im0: jpg.ref })
+  return doc.save()
+}
+
+// Gambar PNG yang ditanam pdf-lib (Flate tanpa predictor); kalau transparan, ada /SMask.
+export async function makePngPdf(opts: { alpha?: boolean; size?: number } = {}): Promise<Uint8Array> {
+  const size = opts.size ?? 320
+  const doc = await PDFDocument.create()
+  const img = makePhoto(size, size)
+  if (opts.alpha) for (let i = 3; i < img.data.length; i += 4) img.data[i] = (i >> 2) % 2 ? 128 : 255
+  const png = await doc.embedPng(await encodeImage(img, 'png'))
+  doc.addPage([600, 800]).drawImage(png, { x: 0, y: 0, width: 300, height: 300 })
+  return doc.save()
+}
+
+// Gambar Flate dengan predictor buatan tangan. PNG: tipe filter 0-4 bergantian per baris.
+// TIFF: selisih dengan piksel di kirinya. Sumber piksel: makePhoto(w, h) (gray = kanal merah).
+export async function makePredictorPdf(kind: 'png' | 'tiff', comps: 1 | 3, w = 37, h = 11): Promise<Uint8Array> {
+  const photo = makePhoto(w, h)
+  const rowBytes = w * comps
+  const rows: Uint8Array[] = []
+  for (let y = 0; y < h; y++) {
+    const row = new Uint8Array(rowBytes)
+    for (let x = 0; x < w; x++) for (let c = 0; c < comps; c++) row[x * comps + c] = photo.data[(y * w + x) * 4 + c]
+    rows.push(row)
+  }
+  const out: number[] = []
+  rows.forEach((row, y) => {
+    const prev = y > 0 ? rows[y - 1] : new Uint8Array(rowBytes)
+    const type = y % 5
+    if (kind === 'png') out.push(type)
+    for (let i = 0; i < rowBytes; i++) {
+      const a = i >= comps ? row[i - comps] : 0
+      const b = prev[i]
+      const c = i >= comps ? prev[i - comps] : 0
+      let pred = 0
+      if (kind === 'tiff') pred = a
+      else if (type === 1) pred = a
+      else if (type === 2) pred = b
+      else if (type === 3) pred = (a + b) >> 1
+      else if (type === 4) {
+        const p = a + b - c
+        const pa = Math.abs(p - a)
+        const pb = Math.abs(p - b)
+        const pc = Math.abs(p - c)
+        pred = pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+      }
+      out.push((row[i] - pred) & 255)
+    }
+  })
+  const doc = await PDFDocument.create()
+  const img = doc.context.register(
+    doc.context.stream(zlibSync(Uint8Array.from(out)), {
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: w,
+      Height: h,
+      ColorSpace: comps === 3 ? 'DeviceRGB' : 'DeviceGray',
+      BitsPerComponent: 8,
+      Filter: 'FlateDecode',
+      DecodeParms: { Predictor: kind === 'png' ? 15 : 2, Colors: comps, Columns: w },
+    }),
+  )
+  addRawPage(doc, 'q 200 0 0 200 0 0 cm /Im0 Do Q', { Im0: img })
+  return doc.save()
+}
+
+// JPEG abu-abu 64x32 (kiri hitam, kanan putih) dengan EXIF Orientation=3, ditanam apa adanya.
+export async function makeExifJpegPdf(): Promise<Uint8Array> {
+  const w = 64
+  const h = 32
+  const data = new Uint8ClampedArray(w * h * 4)
+  for (let i = 0; i < w * h; i++) data.set([(i % w) < w / 2 ? 0 : 255, (i % w) < w / 2 ? 0 : 255, (i % w) < w / 2 ? 0 : 255, 255], i * 4)
+  const doc = await PDFDocument.create()
+  const jpg = await doc.embedJpg(jpegWithOrientation({ data, width: w, height: h }, 3))
+  doc.addPage([600, 800]).drawImage(jpg, { x: 0, y: 0, width: 200, height: 100 })
   return doc.save()
 }
