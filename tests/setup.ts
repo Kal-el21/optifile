@@ -47,3 +47,11 @@ await Promise.all([
   initAvifEnc(wasm('@jsquash/avif/codec/enc/avif_enc.wasm')),
   initResize(wasm('@jsquash/resize/lib/resize/pkg/squoosh_resize_bg.wasm') as any),
 ])
+
+// zxing-wasm: di Node beri biner WASM dari disk (di browser lihat src/engine/codes.ts).
+import { prepareZXingModule } from 'zxing-wasm/reader'
+
+await prepareZXingModule({
+  overrides: { wasmBinary: readFileSync(require.resolve('zxing-wasm/reader/zxing_reader.wasm')).buffer as ArrayBuffer },
+  fireImmediately: true,
+})
