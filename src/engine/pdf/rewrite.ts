@@ -130,7 +130,7 @@ function packBilevel(img: RawImage): Uint8Array {
   return out
 }
 
-async function encodeGrayJpeg(img: RawImage, quality: number): Promise<Uint8Array> {
+export async function encodeGrayJpeg(img: RawImage, quality: number): Promise<Uint8Array> {
   const data = new ImageData(img.data as any, img.width, img.height)
   // color_space 1 = GRAYSCALE pada MozJPEG
   return new Uint8Array(await encodeJpeg(data, { quality, color_space: 1 } as any))
