@@ -17,7 +17,7 @@ export type VerifyResult =
 
 const CODE_DPI = 150
 
-async function pageText(pdf: PDFDocumentProxy, index: number): Promise<string> {
+export async function pageText(pdf: PDFDocumentProxy, index: number): Promise<string> {
   const page = await pdf.getPage(index + 1)
   try {
     const content = await page.getTextContent()

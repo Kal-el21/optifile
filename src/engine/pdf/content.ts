@@ -25,15 +25,17 @@ function mul(m: Matrix, c: Matrix): Matrix {
 }
 
 // Isi stream yang sudah didekode, atau null kalau tidak bisa didekode.
-function decoded(stream: PDFStream): Uint8Array | null {
+export function decoded(stream: PDFStream): Uint8Array | null {
   try {
-    return stream instanceof PDFRawStream ? (decodePDFRawStream(stream).decode() as Uint8Array) : stream.getContents()
+    if (stream instanceof PDFRawStream) return decodePDFRawStream(stream).decode() as Uint8Array
+    // Stream buatan pdf-lib di memori (mis. hasil flatten) menyimpan isi terkompresi di getContents().
+    return typeof (stream as any).getUnencodedContents === 'function' ? (stream as any).getUnencodedContents() : stream.getContents()
   } catch {
     return null
   }
 }
 
-function pageContent(page: PDFPage): Uint8Array | null {
+export function pageContent(page: PDFPage): Uint8Array | null {
   const c = page.node.Contents()
   const streams = c instanceof PDFArray ? c.asArray().map((o) => page.doc.context.lookup(o)) : [c]
   const parts: Uint8Array[] = []
@@ -57,7 +59,7 @@ const isDelim = (c: number) => '()<>[]{}/%'.includes(String.fromCharCode(c))
 
 // Tokenizer minimal: memanggil onOp(operator, operan) untuk tiap operator.
 // Operan berisi angka dan nama (tanpa "/"); string, array, dict, dan BI..EI dilewati.
-function tokenize(b: Uint8Array, onOp: (op: string, args: (number | string)[]) => void): void {
+export function tokenize(b: Uint8Array, onOp: (op: string, args: (number | string)[]) => void): void {
   let args: (number | string)[] = []
   let i = 0
   while (i < b.length) {

@@ -404,3 +404,11 @@ export async function makeExifJpegPdf(): Promise<Uint8Array> {
   doc.addPage([600, 800]).drawImage(jpg, { x: 0, y: 0, width: 200, height: 100 })
   return doc.save()
 }
+
+// PDF teks n halaman; halaman ke-i memuat "<label> halaman <i+1>".
+export async function makeTextPages(n: number, label: string): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  for (let i = 0; i < n; i++) doc.addPage([600, 800]).drawText(`${label} halaman ${i + 1}`, { x: 50, y: 700, size: 20, font })
+  return doc.save()
+}
