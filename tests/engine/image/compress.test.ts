@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { IMAGE_MIN_SHORT_SIDE_PX, PREFERRED_JPEG_QUALITY } from '../../../src/engine/config'
 import { decodeImage, encodeImage } from '../../../src/engine/image/codec'
-import { compressImage, convertImage } from '../../../src/engine/image/compress'
-import { fitToTarget } from '../../../src/engine/image/target'
+import { compressImage, convertImage, fitToTarget } from '../../../src/engine/image/compress'
 import { sniff } from '../../../src/engine/sniff'
 import { readCodes } from '../../../src/engine/codes'
-import { makePhoto, makeQrImage } from '../../fixtures'
+import { jpegWithOrientation, makePhoto, makeQrImage } from '../../fixtures'
 
 const fake = async (q: number) => new Uint8Array(q * 1000)
 const shortSide = async (b: Uint8Array) => {
@@ -156,19 +155,55 @@ function photoWithQr(w: number, h: number, text: string, qrSize: number) {
 }
 
 describe('compressImage: perbaikan tinjauan akhir', () => {
-  it('gambar kecil yang sudah dioptimalkan: hasil encode ulang diberi catatan not-smaller, tanpa Exif', async () => {
-    const orig = withExif(await encodeImage(makePhoto(1200, 900), 'jpeg', 60))
-    const r = await compressImage(orig, { targetBytes: 5 * 1024 * 1024 })
+  it('JPEG yang sudah muat: metadata dibuang tanpa encode ulang, ukuran piksel dan piksel tetap', async () => {
+    const orig = withExif(await encodeImage(makePhoto(1200, 900), 'jpeg', 50))
+    const r = await compressImage(orig, { targetBytes: Math.round(orig.length * 1.05) })
     expect(r.candidates).toHaveLength(1)
     const c = r.candidates[0]
-    expect(c.notes).toContain('not-smaller')
+    expect(c.kind).toBe('auto')
+    expect(c.readable).toBe(true)
+    expect(c.notes).not.toContain('not-smaller')
+    expect(c.notes).not.toContain('resized')
     expect(hasExif(c.bytes)).toBe(false)
+    expect(new TextDecoder('latin1').decode(c.bytes)).not.toContain('GPS')
     expect(same(c.bytes, orig)).toBe(false)
+    const [a, b] = [await decodeImage(orig), await decodeImage(c.bytes)]
+    expect([b.width, b.height]).toEqual([1200, 900])
+    expect(same(b.data as any, a.data as any)).toBe(true)
+  }, 30_000)
+
+  it('JPEG berorientasi 6 yang muat: tetap encode ulang (diputar), tanpa Exif', async () => {
+    const orig = jpegWithOrientation(makePhoto(400, 300), 6)
+    const r = await compressImage(orig, { targetBytes: 5 * 1024 * 1024 })
+    const c = r.candidates[0]
+    expect(hasExif(c.bytes)).toBe(false)
+    const i = await decodeImage(c.bytes)
+    expect([i.width, i.height]).toEqual([300, 400])
   })
 
-  it('catatan not-smaller hanya ada kalau hasil tidak lebih kecil dari asli', async () => {
+  it('asli muat tapi tidak bisa dibuang metadatanya (PNG ke JPEG): tidak diperkecil kalau versi tanpa resize muat', async () => {
+    const w = 1600, h = 1200
+    const doc = { data: new Uint8ClampedArray(w * h * 4).fill(255), width: w, height: h }
+    for (let line = 0; line < 30; line++) {
+      for (let y = 60 + line * 36; y < 80 + line * 36; y++) {
+        for (let x = 100 + (line % 3) * 40; x < 1400 - (line % 5) * 60; x++) {
+          doc.data[(y * w + x) * 4] = doc.data[(y * w + x) * 4 + 1] = doc.data[(y * w + x) * 4 + 2] = 0
+        }
+      }
+    }
+    const png = await encodeImage(doc, 'png')
+    const r = await compressImage(png, { targetBytes: Math.round(png.length * 1.2) })
+    expect(r.candidates.length).toBeGreaterThan(0)
+    for (const c of r.candidates) {
+      expect(c.notes).not.toContain('resized')
+      expect((await decodeImage(c.bytes)).width).toBe(w)
+    }
+  }, 60_000)
+
+  it('catatan not-smaller hanya ada kalau hasil encode ulang tidak lebih kecil dari asli', async () => {
+    // Output WebP dari JPEG: selalu encode ulang (pembuangan metadata tanpa encode hanya untuk format yang sama).
     const orig = await encodeImage(makePhoto(800, 600), 'jpeg', 95)
-    const r = await compressImage(orig, { targetBytes: 5 * 1024 * 1024 })
+    const r = await compressImage(orig, { targetBytes: 5 * 1024 * 1024, output: 'webp' })
     for (const c of r.candidates) expect(c.notes.includes('not-smaller')).toBe(c.bytes.length >= orig.length)
   })
 

@@ -10,7 +10,7 @@ import { listImages, prefilterImage, type ImageEntry, type SkipReason } from './
 import { inspectPdf, type PdfInfo } from './inspect'
 import { loadPdfjs } from './pdfjs'
 import { renderPage } from './render'
-import { cutPageLinks } from './tools'
+import { cutPageLinks, noStrayPages } from './tools'
 import { decodePdfImage, encodeGrayJpeg, loadDoc, replacePdfImage, savePdf, stripPdfMetadata, type Replacement } from './rewrite'
 import { collectExpectations, verifyPdf, type VerifyExpect, type VerifyResult } from './verify'
 
@@ -156,13 +156,16 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
   // Isi file hasil tidak bergantung pada urutan ini (gambar ditulis ke ref masing-masing).
   let reversed = false
   // Setiap percobaan memuat ulang file asli agar tidak saling mencemari.
-  const build = async (mode: Mode, sOf: (p: Plan) => number): Promise<Built> => {
+  // sOf null = gambar itu dibiarkan asli.
+  const build = async (mode: Mode, sOf: (p: Plan) => number | null): Promise<Built> => {
     const doc = await loadDoc(bytes)
     const out: Built = { bytes, written: [], minQ: Infinity, resized: false }
     reversed = !reversed
     for (const p of reversed ? [...plans].reverse() : plans) {
+      const s = sOf(p)
+      if (s === null) continue
       const k = ptPerPx(p.entry)
-      const { dpi, q } = paramsAt(sOf(p), floorOf(p, mode), k ? 72 / k : Infinity)
+      const { dpi, q } = paramsAt(s, floorOf(p, mode), k ? 72 / k : Infinity)
       try {
         const prepared = await prepare(p, mode, dpi)
         if (!prepared) continue
@@ -208,7 +211,9 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
     const top = await build(mode, () => hi)
     let best = top
     if (top.bytes.length > max) return { b: top, s: hi, top }
-    for (let i = 1; i < SEARCH_STEPS && best.bytes.length < NEAR * max; i++) {
+    // Paling tidak satu s di dalam selang selalu diuji: top (kualitas terendah) yang kebetulan dekat target
+    // tidak boleh menghentikan pencarian; NEAR hanya berlaku untuk hasil di dalam selang.
+    for (let i = 1; i < SEARCH_STEPS && (best === top || best.bytes.length < NEAR * max); i++) {
       const f = Math.log(loSize / (AIM * max)) / Math.log(loSize / best.bytes.length)
       // Batas resolusi/kualitas (s = 0,5) diuji dulu: memakai gambar berskala yang sama dengan s = 1, dan taksiran tidak melintasi dua wilayah.
       const mid = lo < 0.5 && hi > 0.5 ? 0.5 : lo + (hi - lo) * (Number.isFinite(f) ? Math.min(0.9, Math.max(0.1, f)) : 0.5)
@@ -237,13 +242,23 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
     }
     let best = b
     let v = await check(best, expect)
-    // Kode hilang: naikkan kualitas gambar di halaman itu sekali (s turun 0,1).
+    const extra: string[] = []
+    // Kode hilang: naikkan kualitas gambar di halaman itu sekali (s turun 0,1). Masih hilang: gambar di
+    // halaman yang gagal dibiarkan asli (spesifikasi 6.5) dan pengguna diberi tahu lewat catatan.
     if (!v.ok && v.reason === 'codes' && v.page !== undefined) {
-      const page = v.page
-      best = await build(kind, (p) => (p.entry.pages.includes(page) ? Math.max(0, s - CODE_RETRY_STEP) : s))
-      v = best.bytes.length <= max ? await check(best, expect) : v
+      const bad = new Set([v.page])
+      const on = (p: Plan) => p.entry.pages.some((x) => bad.has(x))
+      best = await build(kind, (p) => (on(p) ? Math.max(0, s - CODE_RETRY_STEP) : s))
+      const retry = best.bytes.length <= max ? await check(best, expect) : v
+      if (!retry.ok && retry.reason === 'codes' && retry.page !== undefined) bad.add(retry.page)
+      v = retry
+      if (!v.ok && v.reason === 'codes') {
+        best = await build(kind, (p) => (on(p) ? null : s))
+        v = best.bytes.length <= max ? await check(best, expect) : v
+        extra.push('codes-kept-original')
+      }
     }
-    if (v.ok) push(make(kind as CandidateKind, best))
+    if (v.ok) push(make(kind as CandidateKind, best, false, extra))
   }
   if (candidates.length) return result(candidates)
 
@@ -303,5 +318,8 @@ async function rasterize(original: Uint8Array, info: PdfInfo, strip: boolean, gr
   cutPageLinks(out)
   const meta = src.context.lookup(src.context.trailerInfo.Info)
   if (!strip && meta instanceof PDFDict) out.context.trailerInfo.Info = out.context.register(PDFObjectCopier.for(src.context, out.context).copy(meta))
-  return { bytes: await savePdf(out), written, minQ: Math.min(gray?.minQ ?? Infinity, PREFERRED_JPEG_QUALITY), resized: true }
+  const saved = await savePdf(out)
+  // Rujukan lain (kunci yang tidak diputus) masih bisa menyeret halaman teks asli: lebih baik tanpa versi ini.
+  if (!(await noStrayPages(saved))) return null
+  return { bytes: saved, written, minQ: Math.min(gray?.minQ ?? Infinity, PREFERRED_JPEG_QUALITY), resized: true }
 }

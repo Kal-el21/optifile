@@ -11,7 +11,7 @@ const PHOTO_CORNER_LUMA = 230
 const PHOTO_CORNER_SPREAD = 15
 const SAMPLE_PIXELS = 250_000 // colorStats/looksLikePhonePhoto memeriksa paling banyak segini piksel
 
-const luma = (d: Uint8ClampedArray, i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
+export const luma = (d: Uint8ClampedArray, i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
 const blank = (img: RawImage): RawImage => ({ data: new Uint8ClampedArray(img.data.length), width: img.width, height: img.height })
 
 // Tabel konversi sRGB <-> linear. Resize dikerjakan di ruang linear (sama seperti bawaan jSquash),

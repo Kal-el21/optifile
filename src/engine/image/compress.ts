@@ -1,9 +1,9 @@
 import { AUTO_JPEG_QUALITY, IMAGE_MIN_SHORT_SIDE_PX, MIN_JPEG_QUALITY, PREFERRED_JPEG_QUALITY } from '../config'
 import { readCodes, sameCodes } from '../codes'
 import { EngineError, type Candidate, type CandidateKind, type RawImage } from '../types'
-import { decodeImage, encodeImage } from './codec'
+import { sniff } from '../sniff'
+import { decodeImage, encodeImage, stripMetadata } from './codec'
 import { flattenAlpha, hasAlpha, looksLikePhonePhoto, resize, toBlackWhite, toGray, whitenBackground } from './ops'
-import { fitToTarget } from './target'
 
 const MAX_Q = 90
 const Q_STEP = 5 // pencarian kualitas >= wantQ memakai langkah 5 (lebih sedikit encode); di bawah wantQ (batas bawah) tetap bilangan bulat
@@ -29,6 +29,24 @@ function scaler(base: RawImage) {
     cur = { scale, img }
     return img
   }
+}
+
+// Pencarian biner bilangan bulat: kualitas tertinggi yang hasilnya muat di maxBytes.
+export async function fitToTarget(
+  encode: (q: number) => Promise<Uint8Array>,
+  maxBytes: number,
+  minQ: number,
+  maxQ: number,
+): Promise<{ bytes: Uint8Array; quality: number } | null> {
+  let lo = minQ, hi = maxQ
+  let best: { bytes: Uint8Array; quality: number } | null = null
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    const bytes = await encode(mid)
+    if (bytes.length <= maxBytes) (best = { bytes, quality: mid }), (lo = mid + 1)
+    else hi = mid - 1
+  }
+  return best
 }
 
 // Mencari versi yang muat. Dari skala prediksi: cek kualitas yang diinginkan (wantQ) dulu; kalau tidak muat,
@@ -101,6 +119,12 @@ export async function compressImage(
       ...(f.quality !== null && f.quality < PREFERRED_JPEG_QUALITY ? ['below-preferred-quality'] : [])],
   })
 
+  // Asli sudah muat: cukup buang metadatanya tanpa encode ulang (piksel sama, kode tetap terbaca).
+  // Hanya kalau formatnya sama dengan format hasil (portal bisa mewajibkan JPG).
+  const fits = bytes.length <= max
+  const stripped = fits && sniff(bytes) === out ? stripMetadata(bytes) : null
+  if (stripped) return { original: bytes.length, candidates: [{ kind: 'auto', bytes: stripped, readable: true, forced: false, notes: [] }], smallestReadableBytes: null }
+
   // QR/barcode yang terbaca di asli harus tetap terbaca (spesifikasi "masih terbaca"). Dibaca sekali dari asli;
   // tanpa kode, pemeriksaan per kandidat dilewati.
   const codes = await readCodes(img)
@@ -119,8 +143,9 @@ export async function compressImage(
   const predictedFull = small ? bpp * fullPixels : (await tileBpp(img, out)) * fullPixels
   const predictedScaleFull = bpp * fullPixels
 
-  // Langkah otomatis: tanpa resize, selalu hasil encode ulang (bersih dari metadata). Dilewati bila jelas tidak muat.
-  if (predictedFull <= AUTO_SKIP_RATIO * max) {
+  // Langkah otomatis: tanpa resize, selalu hasil encode ulang (bersih dari metadata). Dilewati bila jelas tidak muat,
+  // kecuali asli sudah muat (taksiran bisa meleset untuk gambar yang sudah sangat ringkas).
+  if (fits || predictedFull <= AUTO_SKIP_RATIO * max) {
     let auto = await encodeImage(img, out, AUTO_JPEG_QUALITY)
     let q = AUTO_JPEG_QUALITY
     // Asli sudah lebih kecil (mis. JPEG yang sudah dioptimalkan): coba juga kualitas PREFERRED, ambil yang terkecil.
@@ -135,7 +160,8 @@ export async function compressImage(
 
   const short = Math.min(img.width, img.height)
   const floor = short > IMAGE_MIN_SHORT_SIDE_PX ? IMAGE_MIN_SHORT_SIDE_PX / short : 1
-  const predicted = Math.min(1, Math.max(floor, Math.sqrt((SAFETY * max) / predictedScaleFull)))
+  // Asli muat: mulai dari skala 1, supaya versi tanpa resize (kualitas >= PREFERRED) diutamakan bila muat.
+  const predicted = fits ? 1 : Math.min(1, Math.max(floor, Math.sqrt((SAFETY * max) / predictedScaleFull)))
   const scaled = scaler(img)
 
   const variants: [CandidateKind, (i: RawImage) => RawImage, boolean][] = [

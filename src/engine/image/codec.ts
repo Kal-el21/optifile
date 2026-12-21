@@ -11,16 +11,23 @@ import { EngineError, type RawImage } from '../types'
 
 type Orientation = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
 
-// Membaca tag Orientation (0x0112) dari segmen APP1 Exif. Tidak ada / tidak valid -> 1.
-export function readExifOrientation(jpeg: Uint8Array): Orientation {
-  if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return 1
+// Segmen JPEG sebelum SOS: marker, awal isi (sesudah panjang), dan akhir segmen. Berhenti di SOS/EOI
+// atau di byte yang bukan marker; pos = posisi berhenti.
+export function* jpegSegments(jpeg: Uint8Array): Generator<{ marker: number; pos: number; start: number; end: number }> {
+  if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return
   let p = 2
   while (p + 4 <= jpeg.length && jpeg[p] === 0xff) {
     const marker = jpeg[p + 1]
     if (marker === 0xda || marker === 0xd9) break
-    const len = (jpeg[p + 2] << 8) | jpeg[p + 3]
-    const start = p + 4
-    const end = p + 2 + len
+    const end = p + 2 + ((jpeg[p + 2] << 8) | jpeg[p + 3])
+    yield { marker, pos: p, start: p + 4, end }
+    p = end
+  }
+}
+
+// Membaca tag Orientation (0x0112) dari segmen APP1 Exif. Tidak ada / tidak valid -> 1.
+export function readExifOrientation(jpeg: Uint8Array): Orientation {
+  for (const { marker, start, end } of jpegSegments(jpeg)) {
     // Header TIFF minimal: "Exif\0\0" (6) + 8 byte
     if (marker === 0xe1 && end <= jpeg.length && end - start >= 14 && String.fromCharCode(...jpeg.subarray(start, start + 4)) === 'Exif') {
       try {
@@ -29,9 +36,88 @@ export function readExifOrientation(jpeg: Uint8Array): Orientation {
         return 1
       }
     }
-    p = end
   }
   return 1
+}
+
+// JPEG 4 komponen (CMYK/YCCK) tidak bisa diubah ke RGB oleh decoder; mozjpeg melempar objek tanpa pesan,
+// jadi dikenali dari header SOF.
+function isFourComponentJpeg(jpeg: Uint8Array): boolean {
+  for (const { marker, start } of jpegSegments(jpeg)) {
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return jpeg[start + 5] === 4
+  }
+  return false
+}
+
+function concat(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+  let o = 0
+  for (const p of parts) out.set(p, o), (o += p.length)
+  return out
+}
+
+const textAt = (b: Uint8Array, at: number, s: string) => String.fromCharCode(...b.subarray(at, at + s.length)) === s
+
+// Membuang metadata tanpa encode ulang (piksel tetap sama). null = tidak bisa dengan aman: format lain,
+// struktur yang tidak dikenali, atau JPEG berorientasi selain 1 (membuang Exif akan memutar fotonya).
+export function stripMetadata(bytes: Uint8Array): Uint8Array | null {
+  const kind = sniff(bytes)
+  if (kind === 'jpeg') return stripJpeg(bytes)
+  if (kind === 'png') return stripPng(bytes)
+  return null
+}
+
+// Disimpan: APP0 JFIF, APP2 ICC_PROFILE, APP14 Adobe, dan segmen non-APP. Dibuang: APPn lain (Exif, XMP, IPTC) dan COM.
+// Data sesudah EOI (mis. gambar kedua ber-Exif) ikut dibuang.
+function stripJpeg(b: Uint8Array): Uint8Array | null {
+  if (readExifOrientation(b) !== 1) return null
+  const parts: Uint8Array[] = [b.subarray(0, 2)]
+  let sos = 2
+  for (const { marker, pos, start, end } of jpegSegments(b)) {
+    if (end > b.length) return null
+    const app = marker >= 0xe0 && marker <= 0xef
+    // Segmen non-APP hanya yang dikenal (SOFn/DHT/DAC, DQT, DRI); marker lain tidak dipercaya: tolak.
+    const known = (marker >= 0xc0 && marker <= 0xcf) || marker === 0xdb || marker === 0xdd
+    if (!app && !known && marker !== 0xfe) return null
+    const keep = app
+      ? (marker === 0xe0 && textAt(b, start, 'JFIF\0')) || (marker === 0xe2 && textAt(b, start, 'ICC_PROFILE\0')) || (marker === 0xee && textAt(b, start, 'Adobe'))
+      : known
+    if (keep) parts.push(b.subarray(pos, end))
+    sos = end
+  }
+  if (b[sos] !== 0xff || b[sos + 1] !== 0xda) return null
+  // Di data gambar, 0xFF selalu diikuti 00 atau RSTn; marker lain hanya di antara scan (progresif).
+  // APPn/COM di antara scan tidak dibuang satu per satu: ditolak saja.
+  let eoi = -1
+  for (let i = sos + 2; i + 1 < b.length; i++) {
+    if (b[i] !== 0xff) continue
+    const m = b[i + 1]
+    if (m === 0xd9) {
+      eoi = i + 2
+      break
+    }
+    if ((m >= 0xe0 && m <= 0xef) || m === 0xfe) return null
+  }
+  if (eoi < 0) return null
+  parts.push(b.subarray(sos, eoi))
+  return concat(parts)
+}
+
+// Chunk kritis (huruf awal kapital) dan chunk tampilan yang memengaruhi warna/piksel disimpan; sisanya
+// (tEXt, zTXt, iTXt, eXIf, tIME, chunk pribadi) dibuang. Berhenti di IEND.
+const PNG_KEEP = new Set(['tRNS', 'iCCP', 'sRGB', 'gAMA', 'cHRM', 'pHYs', 'sBIT'])
+function stripPng(b: Uint8Array): Uint8Array | null {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength)
+  const parts: Uint8Array[] = [b.subarray(0, 8)]
+  for (let p = 8; p + 12 <= b.length; ) {
+    const end = p + 12 + dv.getUint32(p)
+    if (end > b.length) return null
+    const type = String.fromCharCode(...b.subarray(p + 4, p + 8))
+    if ((type.charCodeAt(0) >= 65 && type.charCodeAt(0) <= 90) || PNG_KEEP.has(type)) parts.push(b.subarray(p, end))
+    if (type === 'IEND') return concat(parts)
+    p = end
+  }
+  return null
 }
 
 function readTiffOrientation(dv: DataView): Orientation {
@@ -87,7 +173,7 @@ const toRaw = (i: { data: Uint8ClampedArray | Uint8Array; width: number; height:
 })
 
 // Salinan ArrayBuffer murni, karena jSquash menerima ArrayBuffer (bukan view).
-const ab = (b: Uint8Array) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
+export const ab = (b: Uint8Array) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
 
 // HeifDecoder tidak punya free(); konteksnya baru dilepas saat decode() berikutnya pada
 // instance yang sama. Karena itu satu instance dipakai bersama dan panggilan diantrekan.
@@ -123,6 +209,7 @@ export async function decodeImage(bytes: Uint8Array): Promise<RawImage> {
   try {
     switch (kind) {
       case 'jpeg': {
+        if (isFourComponentJpeg(bytes)) throw new EngineError('unsupported', 'jpeg-cmyk')
         // Opsi preserveOrientation jSquash justru memutar sendiri; dibiarkan mati, orientasi diterapkan di sini.
         const img = toRaw(await decodeJpeg(ab(bytes)))
         return applyOrientation(img, readExifOrientation(bytes))

@@ -433,3 +433,32 @@ describe('gambar lewat Pattern/ExtGState pada /Resources bersama', () => {
     expect((await load(await arrangePages(await sharedPdf('shading'), { order: [0] }))).getPageCount()).toBe(1)
   })
 })
+
+describe('Form yang dipakai di beberapa konteks resource', () => {
+  // /G: Form tanpa /Resources yang menggambar /Im1. /F: Form dengan /Resources sendiri (berisi /G dan /Im1)
+  // yang menggambar /G. Halaman 1 menggambar keduanya; halaman 2 (dibuang) berbagi /Resources halaman 1.
+  async function nestedPdf(content: string) {
+    const doc = await PDFDocument.create({ updateMetadata: false })
+    const ctx = doc.context
+    const im1 = await doc.embedJpg(await encodeImage(makePhoto(50, 50), 'jpeg', 80))
+    const im2 = await doc.embedJpg(await encodeImage(makePhoto(61, 61), 'jpeg', 80))
+    const g = ctx.register(ctx.stream('q 50 0 0 50 0 0 cm /Im1 Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 100, 100] }))
+    const f = ctx.register(ctx.stream('/G Do', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 100, 100], Resources: { XObject: { G: g, Im1: im1.ref } } }))
+    const res = ctx.obj({ XObject: { G: g, F: f, Im1: im1.ref, Im2: im2.ref } })
+    for (const c of [content, 'q 61 0 0 61 0 0 cm /Im2 Do Q']) {
+      const page = doc.addPage([600, 800])
+      page.node.set(PDFName.of('Resources'), res)
+      page.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(c)))
+    }
+    return doc.save({ useObjectStreams: false })
+  }
+  const xobjNames = (d: PDFDict | undefined) => d?.lookupMaybe(PDFName.of('XObject'), PDFDict)?.keys().map((k) => k.decodeText()).sort()
+
+  it.each(['/F Do /G Do', '/G Do /F Do'])('%s: /Im1 tetap ada di halaman dan di /F', async (content) => {
+    const out = await load(await arrangePages(await nestedPdf(content), { order: [0] }))
+    const pageRes = out.getPage(0).node.Resources()!
+    expect(xobjNames(pageRes)).toEqual(['F', 'G', 'Im1'])
+    const f = pageRes.lookup(PDFName.of('XObject'), PDFDict).lookup(PDFName.of('F')) as any
+    expect(xobjNames(f.dict.lookup(PDFName.of('Resources'), PDFDict))).toEqual(['G', 'Im1'])
+  })
+})

@@ -2,23 +2,11 @@ import { PDFDict, PDFDocument, PDFName, PDFSignature } from '@cantoo/pdf-lib'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { SCAN_IMAGE_COVERAGE } from '../config'
 import { EngineError } from '../types'
+import { IDENTITY, mul, type Matrix } from './content'
 import { loadOps, loadPdfjs } from './pdfjs'
 
 export type PageKind = 'text' | 'scan'
 export type PdfInfo = { pageCount: number; signed: boolean; pdfa: boolean; pages: PageKind[]; hasText: boolean[] }
-
-type Matrix = [number, number, number, number, number, number]
-
-// Hasil kali a lalu b (urutan konvensi PDF: m x CTM)
-function mul(m: Matrix, c: Matrix): Matrix {
-  return [
-    m[0] * c[0] + m[1] * c[2], m[0] * c[1] + m[1] * c[3],
-    m[2] * c[0] + m[3] * c[2], m[2] * c[1] + m[3] * c[3],
-    m[4] * c[0] + m[5] * c[2] + c[4], m[4] * c[1] + m[5] * c[3] + c[5],
-  ]
-}
-
-const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
 
 async function analyzePage(page: PDFPageProxy, OPS: Awaited<ReturnType<typeof loadOps>>): Promise<{ kind: PageKind; hasText: boolean }> {
   const [x0, y0, x1, y1] = page.view

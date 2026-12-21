@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EngineError } from '../../../src/engine/types'
-import { decodeImage, encodeImage, readExifOrientation } from '../../../src/engine/image/codec'
-import { jpegWithOrientation, makePhoto, makeQrImage } from '../../fixtures'
+import { decodeImage, encodeImage, readExifOrientation, stripMetadata } from '../../../src/engine/image/codec'
+import { cmykJpeg, jpegWithOrientation, makePhoto, makeQrImage } from '../../fixtures'
 
 const latin1 = (u: Uint8Array) => Buffer.from(u).toString('latin1')
 
@@ -51,6 +51,10 @@ describe('encodeImage / decodeImage', () => {
       spies.forEach((x) => x.mockRestore())
     }
     await expect(decodeImage(heic)).rejects.toMatchObject({ code: 'corrupt' })
+  })
+
+  it('JPEG CMYK -> unsupported (bukan corrupt)', async () => {
+    await expect(decodeImage(cmykJpeg(32, 16))).rejects.toMatchObject({ code: 'unsupported' })
   })
 
   it('QR dari fixture tetap tajam setelah PNG round trip', async () => {
@@ -135,5 +139,81 @@ describe('EXIF orientation', () => {
         expect(gray(img, x, y)).toBe(gray(ref, sx, sy))
       }
     }
+  })
+})
+
+describe('stripMetadata (tanpa encode ulang)', () => {
+  const seg = (marker: number, body: Uint8Array) => Uint8Array.from([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff, ...body])
+  const enc = (s: string) => new TextEncoder().encode(s)
+  const insertAfterSoi = (jpeg: Uint8Array, ...segs: Uint8Array[]) => Uint8Array.from([...jpeg.subarray(0, 2), ...segs.flatMap((s) => [...s]), ...jpeg.subarray(2)])
+
+  it('JPEG: Exif/GPS, XMP, IPTC, komentar dibuang; ICC dan Adobe disimpan; piksel sama persis', async () => {
+    const jpeg = await encodeImage(makePhoto(120, 80), 'jpeg', 80)
+    const orig = insertAfterSoi(
+      jpeg,
+      seg(0xe1, enc('Exif\0\0MM\0*GPSLatitudeRef N 12.345')),
+      seg(0xe1, enc('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta>Penulis</x:xmpmeta>')),
+      seg(0xed, enc('Photoshop 3.0\0IPTC-Lokasi')),
+      seg(0xfe, enc('komentar rahasia')),
+      seg(0xe2, enc('ICC_PROFILE\0\x01\x01profil')),
+      seg(0xee, Uint8Array.from([...enc('Adobe'), 0, 100, 0, 0, 0, 0, 1])),
+    )
+    const out = stripMetadata(orig)!
+    expect(out).not.toBeNull()
+    const s = latin1(out)
+    for (const bad of ['Exif', 'GPS', 'xmpmeta', 'IPTC', 'rahasia']) expect(s).not.toContain(bad)
+    expect(s).toContain('ICC_PROFILE')
+    expect(s).toContain('Adobe')
+    const a = await decodeImage(orig)
+    const b = await decodeImage(out)
+    expect(Buffer.from(b.data).equals(Buffer.from(a.data))).toBe(true)
+  })
+
+  it('JPEG dengan orientasi selain 1, data tambahan berisi metadata, atau struktur rusak: null', () => {
+    expect(stripMetadata(jpegWithOrientation(makePhoto(40, 24), 6))).toBeNull()
+    expect(stripMetadata(Uint8Array.from([0xff, 0xd8, 0x00, 0x00]))).toBeNull()
+  })
+
+  it('JPEG dengan segmen non-APP yang tidak dikenal (mis. DNL berisi data): null, bukan disalin', async () => {
+    const jpeg = await encodeImage(makePhoto(40, 24), 'jpeg', 80)
+    expect(stripMetadata(insertAfterSoi(jpeg, seg(0xdc, enc('GPS rahasia'))))).toBeNull()
+  })
+
+  it('JPEG: data setelah EOI (mis. gambar kedua ber-Exif) ikut dibuang', async () => {
+    const jpeg = await encodeImage(makePhoto(40, 24), 'jpeg', 80)
+    const tail = insertAfterSoi(jpeg, seg(0xe1, enc('Exif\0\0MM\0*GPS')))
+    const out = stripMetadata(Uint8Array.from([...jpeg, ...tail]))!
+    expect(latin1(out)).not.toContain('Exif')
+    expect(out.length).toBe(jpeg.length)
+  })
+
+  it('PNG: tEXt/zTXt/iTXt/eXIf/tIME dibuang, piksel sama persis', async () => {
+    const png = await encodeImage(makePhoto(30, 20), 'png')
+    const crcTable = Array.from({ length: 256 }, (_, n) => {
+      let c = n
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+      return c >>> 0
+    })
+    const chunk = (type: string, data: Uint8Array) => {
+      const td = Uint8Array.from([...enc(type), ...data])
+      let c = 0xffffffff
+      for (const v of td) c = crcTable[(c ^ v) & 255] ^ (c >>> 8)
+      c = (c ^ 0xffffffff) >>> 0
+      const len = data.length
+      return Uint8Array.from([len >>> 24, (len >> 16) & 255, (len >> 8) & 255, len & 255, ...td, c >>> 24, (c >> 16) & 255, (c >> 8) & 255, c & 255])
+    }
+    const extra = [chunk('tEXt', enc('Author\0Budi rahasia')), chunk('tIME', new Uint8Array(7)), chunk('eXIf', enc('MM\0*GPS'))]
+    const ihdrEnd = 8 + 25
+    const orig = Uint8Array.from([...png.subarray(0, ihdrEnd), ...extra.flatMap((c) => [...c]), ...png.subarray(ihdrEnd)])
+    const out = stripMetadata(orig)!
+    expect(out).not.toBeNull()
+    for (const bad of ['tEXt', 'rahasia', 'tIME', 'eXIf', 'GPS']) expect(latin1(out)).not.toContain(bad)
+    const a = await decodeImage(orig)
+    const b = await decodeImage(out)
+    expect(Buffer.from(b.data).equals(Buffer.from(a.data))).toBe(true)
+  })
+
+  it('format lain: null', async () => {
+    expect(stripMetadata(await encodeImage(makePhoto(20, 20), 'webp', 80))).toBeNull()
   })
 })

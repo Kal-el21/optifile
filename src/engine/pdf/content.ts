@@ -11,12 +11,12 @@ import {
   PDFStream,
 } from '@cantoo/pdf-lib'
 
-type Matrix = number[]
+export type Matrix = number[]
 
-const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
+export const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
 
 // Hasil kali m lalu c (urutan konvensi PDF)
-function mul(m: Matrix, c: Matrix): Matrix {
+export function mul(m: Matrix, c: Matrix): Matrix {
   return [
     m[0] * c[0] + m[1] * c[2], m[0] * c[1] + m[1] * c[3],
     m[2] * c[0] + m[3] * c[2], m[2] * c[1] + m[3] * c[3],

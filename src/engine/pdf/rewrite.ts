@@ -2,7 +2,8 @@ import { EncryptedPDFError, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, 
 import { unzlibSync, zlibSync } from 'fflate'
 import decodeJpeg from '@jsquash/jpeg/decode.js'
 import encodeJpeg from '@jsquash/jpeg/encode.js'
-import { encodeImage } from '../image/codec'
+import { ab, encodeImage } from '../image/codec'
+import { luma } from '../image/ops'
 import { EngineError, type RawImage } from '../types'
 import type { ImageEntry } from './images'
 
@@ -71,7 +72,7 @@ export async function decodePdfImage(doc: PDFDocument, e: ImageEntry): Promise<R
       // DecodeParms (mis. ColorTransform) mengubah arti warna JPEG: jangan menebak.
       if (stream.dict.has(name('DecodeParms'))) return null
       // Orientasi EXIF sengaja tidak diterapkan: penampil PDF menampilkan piksel apa adanya.
-      const j = await decodeJpeg(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+      const j = await decodeJpeg(ab(bytes))
       const img: RawImage = { data: j.data, width: j.width, height: j.height }
       return img.width === e.width && img.height === e.height ? img : null
     }
@@ -123,8 +124,7 @@ function packBilevel(img: RawImage): Uint8Array {
   for (let y = 0; y < img.height; y++) {
     for (let x = 0; x < img.width; x++) {
       const i = (y * img.width + x) * 4
-      const luma = 0.299 * img.data[i] + 0.587 * img.data[i + 1] + 0.114 * img.data[i + 2]
-      if (luma >= 128) out[y * rowBytes + (x >> 3)] |= 0x80 >> (x & 7)
+      if (luma(img.data, i) >= 128) out[y * rowBytes + (x >> 3)] |= 0x80 >> (x & 7)
     }
   }
   return out

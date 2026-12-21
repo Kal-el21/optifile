@@ -149,6 +149,30 @@ function grayJpeg(img: RawImage): Uint8Array {
   return Uint8Array.from(out)
 }
 
+// JPEG baseline CMYK (4 komponen, marker Adobe) berwarna rata: semua koefisien nol, jadi tiap blok
+// cukup "DC selisih 0" (4 bit) + EOB (8 bit). Memakai tabel Huffman yang sama dengan grayJpeg.
+export function cmykJpeg(w: number, h: number): Uint8Array {
+  const out: number[] = [0xff, 0xd8]
+  const seg = (marker: number, body: number[]) =>
+    out.push(0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff, ...body)
+  seg(0xee, [...new TextEncoder().encode('Adobe'), 0, 100, 0, 0, 0, 0, 0]) // transform 0 = CMYK apa adanya
+  seg(0xdb, [0, ...new Array(64).fill(Q)])
+  seg(0xc0, [8, h >> 8, h & 255, w >> 8, w & 255, 4, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 4, 0x11, 0])
+  const dcCounts = new Array(16).fill(0)
+  dcCounts[3] = 12
+  seg(0xc4, [0x00, ...dcCounts, ...Array.from({ length: 12 }, (_, i) => i)])
+  const acCounts = new Array(16).fill(0)
+  acCounts[7] = AC_SYMBOLS.length
+  seg(0xc4, [0x10, ...acCounts, ...AC_SYMBOLS])
+  seg(0xda, [4, 1, 0x00, 2, 0x00, 3, 0x00, 4, 0x00, 0, 63, 0])
+  // Kode DC 0 = 0000, kode EOB (simbol 0x00 di urutan 0) = 00000000: 12 bit nol per blok.
+  const bits = Math.ceil(w / 8) * Math.ceil(h / 8) * 4 * 12
+  for (let i = 0; i < bits >> 3; i++) out.push(0)
+  if (bits & 7) out.push(0xff >> (bits & 7))
+  out.push(0xff, 0xd9)
+  return Uint8Array.from(out)
+}
+
 // Menyisipkan segmen APP1 EXIF minimal (satu entri Orientation) ke JPEG buatan sendiri.
 export function jpegWithOrientation(img: RawImage, orientation: number, bigEndian = false): Uint8Array {
   const jpeg = grayJpeg(img)

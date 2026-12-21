@@ -419,6 +419,80 @@ describe('perbaikan tinjauan akhir', () => {
     expect([await textOf(c!.bytes, 0), await textOf(c!.bytes, 1)]).toEqual(['', ''])
   }, 60_000)
 
+  it('versi rasterized tidak membawa halaman teks asli lewat kunci anotasi yang tidak diputus cutPageLinks', async () => {
+    const doc = await PDFDocument.create()
+    const font = await doc.embedFont(StandardFonts.Helvetica)
+    const p0 = doc.addPage([600, 800])
+    p0.drawText('Rahasia gaji karyawan', { x: 50, y: 700, size: 20, font })
+    const p1 = doc.addPage([600, 800])
+    const jpg = await doc.embedJpg(await encodeImage(makePhoto(400, 533), 'jpeg', 80))
+    p1.drawImage(jpg, { x: 0, y: 0, width: 600, height: 800 })
+    const ctx = doc.context
+    p1.node.set(PDFName.of('Annots'), ctx.obj([ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', Rect: [0, 0, 10, 10], Halaman: p0.ref }))]))
+    const junk = new Uint8Array(200 * 1024)
+    for (let i = 0; i < junk.length; i++) junk[i] = (i * 2654435761) >>> 24
+    doc.catalog.set(PDFName.of('Sampah'), ctx.register(ctx.stream(junk)))
+    const r = await compressPdf(await doc.save(), { targetBytes: 100 * 1024, stripMetadata: true, allowSignedOrPdfa: false })
+    // Jaring pengaman membuang versi rasterized yang membawa halaman teks asli.
+    expect(r.candidates.some((c) => c.kind === 'rasterized')).toBe(false)
+    for (const c of r.candidates.filter((x) => x.kind === 'rasterized')) {
+      const out = await PDFDocument.load(c.bytes)
+      const tree = new Set(out.getPages().map((p) => p.ref))
+      for (const [ref, obj] of out.context.enumerateIndirectObjects()) {
+        if (obj instanceof PDFDict && obj.get(PDFName.of('Type')) === PDFName.of('Page')) expect(tree.has(ref)).toBe(true)
+      }
+    }
+  }, 60_000)
+
+  it('hasil s = 1 sudah >= 90% target tapi kualitas lebih tinggi juga muat: yang dipilih kualitas tinggi', async () => {
+    // Sampah besar yang tidak bisa dikompres membuat selisih ukuran antar-kualitas kecil dibanding target.
+    const doc = await PDFDocument.load(await bigScanPdf(makePhoto(1667, 2222), 90), { updateMetadata: false })
+    const junk = new Uint8Array(700 * 1024)
+    for (let i = 0; i < junk.length; i++) junk[i] = (i * 2654435761) >>> 24
+    doc.catalog.set(PDFName.of('Sampah'), doc.context.register(doc.context.stream(junk)))
+    const r = await compressPdf(await doc.save(), { targetBytes: junk.length + 66 * 1024, stripMetadata: true, allowSignedOrPdfa: false })
+    // color dan gray muat di s = 0,5 (kualitas 85). whitened tidak muat di situ, jadi kualitas < 70 di batas dpi sah untuknya.
+    for (const kind of ['color', 'gray']) {
+      const c = r.candidates.find((x) => x.kind === kind)!
+      expect(c.notes).not.toContain('below-preferred-quality')
+      expect(Number(c.notes.find((x) => x.startsWith('q:'))!.slice(2))).toBeGreaterThanOrEqual(PREFERRED_JPEG_QUALITY)
+    }
+  }, 60_000)
+
+  it('QR di halaman 1 rusak walau kualitas dinaikkan: gambar halaman itu dibiarkan asli, halaman 2 tetap dikecilkan', async () => {
+    const doc = await PDFDocument.create()
+    const qrPage = makePhoto(600, 800)
+    const qr = makeQrImage('https://contoh.id/q/1', 200)
+    for (let y = 0; y < 200; y++) qrPage.data.set(qr.data.subarray(y * 800, (y + 1) * 800), ((y + 40) * 600 + 40) * 4)
+    for (const [img, q] of [[qrPage, 80], [await scanPhoto(), 95]] as const) {
+      doc.addPage([600, 800]).drawImage(await doc.embedJpg(await encodeImage(img, 'jpeg', q)), { x: 0, y: 0, width: 600, height: 800 })
+    }
+    const pdf = await doc.save()
+    const before = listImages(await PDFDocument.load(pdf))
+    const [p1, p2] = [before.find((e) => e.pages.includes(0))!, before.find((e) => e.pages.includes(1))!]
+    const rawOf = async (b: Uint8Array, ref: string) => {
+      const d = await PDFDocument.load(b)
+      return (d.context.lookup(listImages(d).find((e) => e.ref.toString() === ref)!.ref) as any).getContents() as Uint8Array
+    }
+    const orig1 = await rawOf(pdf, p1.ref.toString())
+    // Gambar halaman 1 selalu diganti versi putih polos: QR-nya hilang di kualitas berapa pun.
+    const real = rewrite.replacePdfImage
+    const spy = vi.spyOn(rewrite, 'replacePdfImage').mockImplementation((d, e, x) =>
+      e.ref.toString() === p1.ref.toString() ? real(d, e, { ...x, image: { ...x.image, data: new Uint8ClampedArray(x.image.data.length).fill(255) } }) : real(d, e, x))
+    try {
+      const r = await compressPdf(pdf, { targetBytes: p1.byteLength + Math.round(p2.byteLength * 0.4) + 4096, stripMetadata: true, allowSignedOrPdfa: false })
+      const kept = r.candidates.filter((c) => c.readable && c.notes.includes('codes-kept-original'))
+      expect(kept.length).toBeGreaterThan(0)
+      for (const c of kept) {
+        expect(Buffer.from(await rawOf(c.bytes, p1.ref.toString())).equals(Buffer.from(orig1))).toBe(true)
+        expect((await rawOf(c.bytes, p2.ref.toString())).length).toBeLessThan(p2.byteLength)
+        expect(await codesOf(c.bytes)).toEqual(['https://contoh.id/q/1'])
+      }
+    } finally {
+      spy.mockRestore()
+    }
+  }, 60_000)
+
   it('ukuran tampil tidak diketahui: olahan abu-abu tidak dibuat ulang tiap langkah pencarian', async () => {
     const doc = await PDFDocument.load(await makeSharedImagePdf([100, 400]), { updateMetadata: false })
     const bad = doc.context.register(doc.context.stream(new Uint8Array([1, 2, 3, 4]), { Filter: 'FlateDecode' }))

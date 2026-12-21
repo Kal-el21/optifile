@@ -1,4 +1,4 @@
-import { PDFArray, PDFButton, PDFBool, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFOptionList, PDFStream, PDFTextField, StandardFonts, degrees } from '@cantoo/pdf-lib'
+import { PDFArray, PDFButton, PDFBool, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFObject, PDFOptionList, PDFStream, PDFTextField, StandardFonts, degrees } from '@cantoo/pdf-lib'
 import { AUTO_JPEG_QUALITY } from '../config'
 import { decodeImage, encodeImage } from '../image/codec'
 import { flattenAlpha, hasAlpha } from '../image/ops'
@@ -122,13 +122,15 @@ function pruneResources(doc: PDFDocument, res: PDFDict, bytes: Uint8Array, seen:
   for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
     if (keep.has(name)) continue
     keep.add(name)
-    const form = xo.lookup(n(name))
-    if (!(form instanceof PDFStream) || form.dict.lookup(n('Subtype')) !== n('Form') || seen.has(form)) continue
-    seen.add(form)
+    const form: PDFObject | undefined = xo.lookup(n(name))
+    if (!(form instanceof PDFStream) || form.dict.lookup(n('Subtype')) !== n('Form')) continue
+    const own = form.dict.lookupMaybe(n('Resources'), PDFDict)
+    // Hanya Form ber-/Resources yang ditandai (dipangkas sekali). Form tanpa /Resources harus ditelusuri ulang
+    // di tiap konteks yang memakainya; pengulangan di satu konteks sudah dicegah oleh keep.
+    if (own && seen.has(form)) continue
     const fb = decoded(form)
     if (!fb) throw new Unreadable()
-    const own = form.dict.lookupMaybe(n('Resources'), PDFDict)
-    if (own) form.dict.set(n('Resources'), pruneResources(doc, own, fb, seen))
+    if (own) seen.add(form), form.dict.set(n('Resources'), pruneResources(doc, own, fb, seen))
     else queue.push(...drawnNames(fb))
   }
   const nx = xo.clone(doc.context)
@@ -152,6 +154,17 @@ function pruneXObjects(doc: PDFDocument, removed: boolean): void {
   }
 }
 
+// Jaring pengaman: tidak boleh ada objek halaman di luar pohon halaman (halaman yang dibuang bocor
+// lewat rujukan yang tidak diputus cutPageLinks).
+export async function noStrayPages(bytes: Uint8Array): Promise<boolean> {
+  const check = await PDFDocument.load(bytes, { updateMetadata: false })
+  const tree = new Set(check.getPages().map((p) => p.ref))
+  for (const [ref, obj] of check.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFDict && obj.get(n('Type')) === n('Page') && !tree.has(ref)) return false
+  }
+  return true
+}
+
 // Hasil harus punya jumlah halaman sesuai, terbaca, dan teks halaman sama dengan sumbernya.
 // removed: ada halaman sumber yang tidak ikut ke hasil.
 async function finish(doc: PDFDocument, texts: string[] | null, pageCount: number, removed = false): Promise<Uint8Array> {
@@ -160,12 +173,7 @@ async function finish(doc: PDFDocument, texts: string[] | null, pageCount: numbe
   pruneXObjects(doc, removed)
   stripPdfMetadata(doc)
   const bytes = await savePdf(doc)
-  // Jaring pengaman: tidak boleh ada objek halaman di luar pohon halaman (halaman yang dibuang bocor).
-  const check = await PDFDocument.load(bytes, { updateMetadata: false })
-  const tree = new Set(check.getPages().map((p) => p.ref))
-  for (const [ref, obj] of check.context.enumerateIndirectObjects()) {
-    if (obj instanceof PDFDict && obj.get(n('Type')) === n('Page') && !tree.has(ref)) throw new EngineError('verify-failed')
-  }
+  if (!(await noStrayPages(bytes))) throw new EngineError('verify-failed')
   const expect: VerifyExpect = {
     pageCount,
     textPages: texts ? texts.map((_, i) => i) : [],
