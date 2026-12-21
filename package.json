@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "check": "svelte-check"
+    "check": "svelte-check",
+    "e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "dependencies": {
     "@cantoo/pdf-lib": "^2.11.1",
@@ -25,6 +26,7 @@
   },
   "devDependencies": {
     "@napi-rs/canvas": "^1.2.1",
+    "@playwright/test": "^1.66.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tsconfig/svelte": "^5.0.9",
     "@types/qrcode": "^1.5.6",

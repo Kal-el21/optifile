@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- CSP harus sama persis dengan index.html: tes membuktikan mesin jalan di bawahnya. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <title>Optifile e2e</title>
+  </head>
+  <body>
+    <script type="module" src="./harness.ts"></script>
+  </body>
+</html>
