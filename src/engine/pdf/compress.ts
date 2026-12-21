@@ -145,11 +145,16 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
     return made.r
   }
 
+  // Urutan gambar dibalik tiap percobaan: gambar terakhir percobaan sebelumnya diproses lebih dulu, jadi
+  // hasil decode (dan olahan, kalau mode/dpi sama) yang masih ditahan langsung terpakai tanpa memori tambahan.
+  // Isi file hasil tidak bergantung pada urutan ini (gambar ditulis ke ref masing-masing).
+  let reversed = false
   // Setiap percobaan memuat ulang file asli agar tidak saling mencemari.
   const build = async (mode: Mode, sOf: (p: Plan) => number): Promise<Built> => {
     const doc = await PDFDocument.load(bytes, { updateMetadata: false })
     const out: Built = { bytes, written: [], minQ: Infinity, resized: false }
-    for (const p of plans) {
+    reversed = !reversed
+    for (const p of reversed ? [...plans].reverse() : plans) {
       const d = p.entry.maxDisplayPt
       const { dpi, q } = paramsAt(sOf(p), floorOf(p, mode), d ? (p.entry.width * 72) / d.width : Infinity)
       try {
