@@ -318,6 +318,8 @@ async function rasterize(original: Uint8Array, info: PdfInfo, strip: boolean, gr
   cutPageLinks(out)
   const meta = src.context.lookup(src.context.trailerInfo.Info)
   if (!strip && meta instanceof PDFDict) out.context.trailerInfo.Info = out.context.register(PDFObjectCopier.for(src.context, out.context).copy(meta))
+  // Halaman scan bisa disalin dari file asli yang belum dibersihkan: metadatanya dibuang di sini.
+  if (strip) stripPdfMetadata(out)
   const saved = await savePdf(out)
   // Rujukan lain (kunci yang tidak diputus) masih bisa menyeret halaman teks asli: lebih baik tanpa versi ini.
   if (!(await noStrayPages(saved))) return null

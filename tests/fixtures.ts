@@ -2,6 +2,7 @@ import QRCode from 'qrcode'
 import {
   PDFDocument,
   PDFName,
+  PDFRawStream,
   PDFHexString,
   PDFRef,
   PDFString,
@@ -438,7 +439,7 @@ export async function makeTextPages(n: number, label: string): Promise<Uint8Arra
 }
 
 // PDF berisi foto JPEG yang membawa Exif berlokasi GPS di dalam stream-nya (seperti foto HP yang dimasukkan ke PDF).
-export async function makePdfWithExifJpeg(sidePx: number): Promise<Uint8Array> {
+export async function makePdfWithExifJpeg(sidePx: number, filterAsArray = false): Promise<Uint8Array> {
   const jpeg = await encodeImage(makePhoto(sidePx, sidePx), 'jpeg', 80)
   const body = new TextEncoder().encode('Exif\0\0MM\0*GPSLatitude -6.2 lokasi rumah')
   const app1 = Uint8Array.from([0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 0xff, ...body])
@@ -446,5 +447,12 @@ export async function makePdfWithExifJpeg(sidePx: number): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
   const img = await doc.embedJpg(withExif)
   doc.addPage([300, 300]).drawImage(img, { x: 0, y: 0, width: 300, height: 300 })
+  // Bentuk /Filter [/DCTDecode] juga sah menurut standar PDF.
+  if (filterAsArray) {
+    await doc.flush()
+    const stream = doc.context.lookup(img.ref)
+    if (!(stream instanceof PDFRawStream)) throw new Error('stream gambar tidak ditemukan')
+    stream.dict.set(PDFName.of('Filter'), doc.context.obj([PDFName.of('DCTDecode')]))
+  }
   return doc.save({ useObjectStreams: false })
 }

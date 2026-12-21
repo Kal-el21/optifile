@@ -177,6 +177,12 @@ export async function replacePdfImage(doc: PDFDocument, e: ImageEntry, r: Replac
 
 // Mengosongkan seluruh Info (termasuk tanggal dan kunci kustom) dan membuang XMP /Metadata
 // serta /PieceInfo dari semua dict dan stream dict di dokumen.
+// /Filter /DCTDecode atau [/DCTDecode] (array satu elemen, juga sah), tanpa filter lain.
+function isDctOnly(d: PDFDict): boolean {
+  const f = d.lookup(name('Filter'))
+  return f === name('DCTDecode') || (f instanceof PDFArray && f.size() === 1 && f.lookup(0) === name('DCTDecode'))
+}
+
 export function stripPdfMetadata(doc: PDFDocument): void {
   const info = doc.context.lookup(doc.context.trailerInfo.Info)
   if (info instanceof PDFDict) for (const k of info.keys()) info.delete(k)
@@ -196,7 +202,7 @@ export function stripPdfMetadata(doc: PDFDocument): void {
     strip(obj instanceof PDFDict ? obj : obj instanceof PDFStream ? obj.dict : null)
     // Gambar JPEG yang tidak diganti bisa membawa Exif/GPS di dalam stream-nya: dibuang tanpa encode ulang.
     // Hanya stream DCT murni (tanpa filter lain); kalau struktur JPEG-nya tidak dikenal, dibiarkan.
-    if (obj instanceof PDFRawStream && obj.dict.get(name('Filter')) === name('DCTDecode')) {
+    if (obj instanceof PDFRawStream && isDctOnly(obj.dict)) {
       const clean = stripJpegSegments(obj.contents)
       if (clean && clean.length < obj.contents.length) {
         obj.dict.set(name('Length'), PDFNumber.of(clean.length))

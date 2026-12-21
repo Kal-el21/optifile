@@ -1,4 +1,4 @@
-import { PDFArray, PDFButton, PDFBool, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFObject, PDFOptionList, PDFStream, PDFTextField, StandardFonts, degrees } from '@cantoo/pdf-lib'
+import { PDFArray, PDFButton, PDFBool, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFObject, PDFOptionList, PDFRef, PDFStream, PDFTextField, StandardFonts, degrees } from '@cantoo/pdf-lib'
 import { AUTO_JPEG_QUALITY } from '../config'
 import { decodeImage, encodeImage } from '../image/codec'
 import { flattenAlpha, hasAlpha } from '../image/ops'
@@ -66,6 +66,7 @@ async function prepare(bytes: Uint8Array): Promise<{ doc: PDFDocument; texts: st
 // Batasan yang diketahui: tautan antar halaman yang sama-sama dipertahankan ikut terputus
 // (sebelumnya pun mengarah ke salinan yatim). Bisa dipulihkan nanti kalau pengguna memintanya.
 export function cutPageLinks(doc: PDFDocument): void {
+  const kept = keptAnnots(doc)
   for (const page of doc.getPages()) {
     page.node.delete(n('B'))
     const annots = page.node.lookupMaybe(n('Annots'), PDFArray)
@@ -78,8 +79,25 @@ export function cutPageLinks(doc: PDFDocument): void {
       a.delete(n('AA'))
       if (a.lookupMaybe(n('A'), PDFDict)?.lookup(n('S')) === n('GoTo')) a.delete(n('A'))
       if (a.lookup(n('Subtype')) === n('Widget')) a.delete(n('Parent'))
+      // Balasan, popup, dan induk anotasi hanya dipertahankan kalau anotasi tujuannya ada di halaman yang dipertahankan.
+      for (const k of ['IRT', 'Popup', 'Parent']) {
+        const v = a.get(n(k))
+        if (v && !(v instanceof PDFRef && kept.has(v))) a.delete(n(k))
+      }
     }
   }
+}
+
+function keptAnnots(doc: PDFDocument): Set<PDFRef> {
+  const kept = new Set<PDFRef>()
+  for (const page of doc.getPages()) {
+    const annots = page.node.lookupMaybe(n('Annots'), PDFArray)
+    for (let i = 0; i < (annots?.size() ?? 0); i++) {
+      const r = annots!.get(i)
+      if (r instanceof PDFRef) kept.add(r)
+    }
+  }
+  return kept
 }
 
 // Halaman yang berbagi /Resources membawa gambar halaman lain. XObject dipangkas ke nama yang
@@ -159,8 +177,13 @@ function pruneXObjects(doc: PDFDocument, removed: boolean): void {
 export async function noStrayPages(bytes: Uint8Array): Promise<boolean> {
   const check = await PDFDocument.load(bytes, { updateMetadata: false })
   const tree = new Set(check.getPages().map((p) => p.ref))
+  const annots = keptAnnots(check)
   for (const [ref, obj] of check.context.enumerateIndirectObjects()) {
-    if (obj instanceof PDFDict && obj.get(n('Type')) === n('Page') && !tree.has(ref)) return false
+    if (!(obj instanceof PDFDict)) continue
+    if (obj.get(n('Type')) === n('Page') && !tree.has(ref)) return false
+    // Anotasi yang tidak tercantum di halaman mana pun bisa membawa komentar halaman yang dibuang.
+    const isAnnot = obj.get(n('Type')) === n('Annot') || (obj.has(n('Subtype')) && obj.has(n('Rect')))
+    if (isAnnot && !annots.has(ref)) return false
   }
   return true
 }

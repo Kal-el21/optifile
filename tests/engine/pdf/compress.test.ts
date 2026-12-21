@@ -183,6 +183,26 @@ describe('compressPdf', () => {
     for (const c of on.candidates) expect(Buffer.from(c.bytes).toString('latin1')).not.toContain('GPSLatitude')
   })
 
+  it('versi rasterized: halaman scan yang disalin dari file asli ikut dibersihkan metadatanya', async () => {
+    const doc = await PDFDocument.create()
+    const font = await doc.embedFont(StandardFonts.Helvetica)
+    doc.addPage([600, 800]).drawText('Surat lamaran', { x: 50, y: 700, size: 20, font })
+    // Halaman scan dengan gambar kecil (dilewati saringan), membawa data privat aplikasi pembuat.
+    const scan = doc.addPage([600, 800])
+    scan.drawImage(await doc.embedJpg(await encodeImage(makePhoto(200, 260), 'jpeg', 80)), { x: 0, y: 0, width: 600, height: 800 })
+    const ctx = doc.context
+    scan.node.set(PDFName.of('PieceInfo'), ctx.obj({ Aplikasi: ctx.obj({ Private: 'catatan internal' }) }))
+    scan.node.set(PDFName.of('Metadata'), ctx.register(ctx.stream('<x:xmpmeta>Penulis</x:xmpmeta>')))
+    const junk = new Uint8Array(200 * 1024)
+    for (let i = 0; i < junk.length; i++) junk[i] = (i * 2654435761) >>> 24
+    doc.catalog.set(PDFName.of('Sampah'), ctx.register(ctx.stream(junk)))
+    const r = await compressPdf(await doc.save(), { targetBytes: 120 * 1024, stripMetadata: true, allowSignedOrPdfa: false })
+    const c = r.candidates.find((x) => x.kind === 'rasterized')
+    expect(c).toBeDefined()
+    const out = await PDFDocument.load(c!.bytes, { updateMetadata: false })
+    for (const pg of out.getPages()) expect([pg.node.has(PDFName.of('PieceInfo')), pg.node.has(PDFName.of('Metadata'))]).toEqual([false, false])
+  })
+
   it('PDF bertanda tangan: ditolak kecuali diizinkan', async () => {
     const pdf = await makeSignedPdf()
     const opts = { targetBytes: 100 * 1024, stripMetadata: false, allowSignedOrPdfa: false }
