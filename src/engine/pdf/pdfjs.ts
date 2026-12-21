@@ -37,6 +37,20 @@ class NoopFilterFactory {
   destroy() {}
 }
 
+// Font standar (PDF tanpa font tertanam), CMap (teks CJK), dan WASM pdf.js disalin vite.config.ts ke pdfjs/
+// di origin sendiri. useWorkerFetch ditulis jelas: nilai bawaannya membaca document.baseURI, yang tidak ada di Worker.
+function assetOptions() {
+  // Mengandaikan BASE_URL absolut ('/' atau mis. '/optifile/'), bukan './' (relatif ke lokasi script Worker).
+  const base = new URL(`${import.meta.env.BASE_URL}pdfjs/`, location.href).href
+  return {
+    standardFontDataUrl: `${base}standard_fonts/`,
+    cMapUrl: `${base}cmaps/`,
+    cMapPacked: true,
+    wasmUrl: `${base}wasm/`,
+    useWorkerFetch: true,
+  }
+}
+
 // Satu-satunya titik import pdf.js. Di browser, worker-nya harus dari origin sendiri (tanpa CDN).
 export async function loadPdfjs(bytes: Uint8Array): Promise<PDFDocumentProxy> {
   const pdfjs = await import('pdfjs-dist')
@@ -50,6 +64,7 @@ export async function loadPdfjs(bytes: Uint8Array): Promise<PDFDocumentProxy> {
     data: bytes.slice(),
     verbosity: 0,
     disableFontFace: true,
+    ...(isNode ? {} : assetOptions()),
     ...(typeof OffscreenCanvas !== 'undefined' ? { CanvasFactory: OffscreenCanvasFactory } : {}),
     ...(typeof document === 'undefined' && typeof OffscreenCanvas !== 'undefined' ? { FilterFactory: NoopFilterFactory } : {}),
   })

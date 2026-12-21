@@ -136,6 +136,21 @@ describe('compressImage', () => {
   })
 })
 
+describe('JPEG terpotong', () => {
+  // JPEG tanpa penanda akhir tetap diproses (bisa saja utuh), tapi diberi catatan supaya tampilan memperingatkan.
+  it('diberi catatan maybe-truncated di kompres dan ubah format, JPEG utuh tidak', async () => {
+    const jpeg = await encodeImage(makePhoto(640, 480), 'jpeg', 90)
+    const cut = jpeg.slice(0, jpeg.length - 40)
+    const big = await compressImage(cut, { targetBytes: 2000 })
+    expect(big.candidates.every((c) => c.notes.includes('maybe-truncated'))).toBe(true)
+    const fits = await compressImage(cut, { targetBytes: 10_000_000 })
+    expect(fits.candidates[0].notes).toContain('maybe-truncated')
+    expect((await convertImage(cut, 'png')).notes).toContain('maybe-truncated')
+    const whole = await compressImage(jpeg, { targetBytes: 2000 })
+    expect(whole.candidates.some((c) => c.notes.includes('maybe-truncated'))).toBe(false)
+  })
+})
+
 describe('convertImage', () => {
   it('PNG transparan ke JPEG: alpha diratakan', async () => {
     const img = makePhoto(40, 40)

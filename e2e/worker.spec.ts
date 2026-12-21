@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { b64, makeEncryptedPdf, makeScanPdf, photoJpeg } from './fixtures'
+import { b64, makeEncryptedPdf, makeScanPdf, makeTextPdf, orientedJpeg, p3PatchJpeg, photoJpeg } from './fixtures'
 
 // Satu halaman untuk semua tes, supaya pemeriksaan request mencakup semuanya.
 test.describe.configure({ mode: 'serial' })
@@ -103,6 +103,67 @@ test('byte yang sudah dipindahkan ditolak dan antrean tetap jalan', async () => 
   expect(r.second).not.toBe('resolved')
   expect(r.second).not.toBe('menggantung')
   expect(r.kind).toBe('pdf')
+})
+
+test('PDF dengan font standar tidak tertanam tetap punya teks setelah kompres', async ({ browserName }) => {
+  test.skip(browserName === 'webkit' && !canRenderPdf, 'browser tanpa OffscreenCanvas')
+  const src = await makeTextPdf({ withPhoto: true }) // Helvetica, tidak tertanam
+  const before = requests.length
+  const r = await page.evaluate(async ({ s, target }) => {
+    const engine = (window as any).engine
+    const bytes = Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+    const res: any = await engine.call('compressPdf', bytes, { targetBytes: target, stripMetadata: true, allowSignedOrPdfa: false })
+    if (!res.candidates.length) return { count: 0, mean: 255, textMin: 255 }
+    const [jpg]: Uint8Array[] = await engine.call('renderPages', res.candidates[0].bytes, [0], 72)
+    const bmp = await createImageBitmap(new Blob([jpg as BlobPart], { type: 'image/jpeg' }))
+    const c = document.createElement('canvas')
+    c.width = bmp.width
+    c.height = bmp.height
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(bmp, 0, 0)
+    const d = ctx.getImageData(0, 0, c.width, c.height).data
+    const luma = (i: number) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
+    let sum = 0
+    for (let i = 0; i < d.length; i += 4) sum += luma(i)
+    // Pita atas halaman (baris teks di y 700-760 pt dari bawah, foto di bawahnya): tanpa teks pita ini putih polos
+    let textMin = 255
+    for (let i = 0; i < c.width * Math.round(c.height * 0.15) * 4; i += 4) textMin = Math.min(textMin, luma(i))
+    return { count: res.candidates.length, mean: sum / (d.length / 4), textMin }
+  }, { s: b64(src), target: Math.round(src.length * 0.6) })
+  expect(r.count).toBeGreaterThanOrEqual(1)
+  expect(r.mean).toBeLessThan(250)
+  expect(r.textMin).toBeLessThan(128)
+  expect(requests.slice(before).some((u) => u.includes('/pdfjs/standard_fonts/'))).toBe(true)
+})
+
+test('foto Display P3 tidak pucat', async ({ browserName }) => {
+  // Konversi profil warna butuh createImageBitmap + OffscreenCanvas di Worker; WebKit Playwright Windows tidak punya OffscreenCanvas.
+  test.skip(browserName === 'webkit' && !canRenderPdf, 'browser tanpa OffscreenCanvas')
+  const px = await page.evaluate(async (s) => {
+    const bytes = Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+    // Keluaran WebP: memaksa decode + encode ulang (JPEG yang sudah muat hanya dibuang metadatanya, profilnya ikut tersimpan)
+    const r: any = await (window as any).engine.call('compressImage', bytes, { targetBytes: 1 << 20, output: 'webp' })
+    const out: Uint8Array = r.candidates[0].bytes
+    const bmp = await createImageBitmap(new Blob([out as BlobPart], { type: 'image/webp' }))
+    const c = document.createElement('canvas')
+    c.width = bmp.width
+    c.height = bmp.height
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(bmp, 0, 0)
+    return [...ctx.getImageData(c.width >> 1, c.height >> 1, 1, 1).data]
+  }, b64(await p3PatchJpeg()))
+  expect(px[0]).toBeGreaterThanOrEqual(240)
+  expect(px[1]).toBeLessThanOrEqual(40)
+})
+
+test('orientasi EXIF 6 diputar tepat sekali', async () => {
+  const dims = await page.evaluate(async (s) => {
+    const bytes = Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+    const r: any = await (window as any).engine.call('compressImage', bytes, { targetBytes: 1 << 20 })
+    const bmp = await createImageBitmap(new Blob([r.candidates[0].bytes as BlobPart], { type: 'image/jpeg' }))
+    return [bmp.width, bmp.height]
+  }, b64(orientedJpeg(400, 300, 6)))
+  expect(dims).toEqual([300, 400])
 })
 
 test('tidak ada request ke origin lain', async () => {
