@@ -16,7 +16,7 @@ import { encodeImage } from '../../../src/engine/image/codec'
 import * as ops from '../../../src/engine/image/ops'
 import { isFewColors, resize, scaleToMaxDpi } from '../../../src/engine/image/ops'
 import { EngineError, type RawImage } from '../../../src/engine/types'
-import { makePhoto, makeQrImage, makeScanPdf, makeSharedImagePdf, makeSignedPdf, makeTextPdf } from '../../fixtures'
+import { makePhoto, makeQrImage, makeScanPdf, makeSharedImagePdf, makeSignedPdf, makeTextPdf, makePdfWithExifJpeg } from '../../fixtures'
 
 async function textOf(bytes: Uint8Array, page = 0): Promise<string> {
   const pdf = await loadPdfjs(bytes)
@@ -174,6 +174,13 @@ describe('compressPdf', () => {
     doc.catalog.set(PDFName.of('Sampah'), doc.context.register(doc.context.stream(junk)))
     const r = await compressPdf(await doc.save(), { targetBytes: 150 * 1024, stripMetadata: true, allowSignedOrPdfa: false })
     expect(r.candidates.some((c) => c.kind === 'rasterized' && c.readable)).toBe(false)
+  })
+
+  it('gambar JPEG kecil yang tidak diganti: Exif/GPS-nya tetap dibuang kalau hapus metadata aktif', async () => {
+    const src = await makePdfWithExifJpeg(120)
+    const on = await compressPdf(src, { targetBytes: 2 * 1024 * 1024, stripMetadata: true, allowSignedOrPdfa: false })
+    expect(on.candidates.length).toBeGreaterThan(0)
+    for (const c of on.candidates) expect(Buffer.from(c.bytes).toString('latin1')).not.toContain('GPSLatitude')
   })
 
   it('PDF bertanda tangan: ditolak kecuali diizinkan', async () => {

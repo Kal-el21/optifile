@@ -6,7 +6,7 @@ import { loadPdfjs } from '../../../src/engine/pdf/pdfjs'
 import { arrangePages, imagesToPdf, mergePdfs, pdfToImages, splitPages } from '../../../src/engine/pdf/tools'
 import { sniff } from '../../../src/engine/sniff'
 import { listImages } from '../../../src/engine/pdf/images'
-import { jpegWithOrientation, makeEncryptedPdf, makePhoto, makeTextPages, makeTextPdf } from '../../fixtures'
+import { jpegWithOrientation, makeEncryptedPdf, makePhoto, makeTextPages, makeTextPdf, makePdfWithExifJpeg } from '../../fixtures'
 
 async function textOf(bytes: Uint8Array, page: number): Promise<string> {
   const pdf = await loadPdfjs(bytes)
@@ -460,5 +460,18 @@ describe('Form yang dipakai di beberapa konteks resource', () => {
     expect(xobjNames(pageRes)).toEqual(['F', 'G', 'Im1'])
     const f = pageRes.lookup(PDFName.of('XObject'), PDFDict).lookup(PDFName.of('F')) as any
     expect(xobjNames(f.dict.lookup(PDFName.of('Resources'), PDFDict))).toEqual(['G', 'Im1'])
+  })
+
+  it('Exif/GPS di dalam gambar JPEG ikut dibuang dari hasil gabung, gambar tetap terbaca', async () => {
+    const src = await makePdfWithExifJpeg(200)
+    expect(Buffer.from(src).toString('latin1')).toContain('GPSLatitude')
+    const out = await mergePdfs([src, src])
+    expect(Buffer.from(out).toString('latin1')).not.toContain('GPSLatitude')
+    const pdf = await loadPdfjs(out)
+    try {
+      expect(pdf.numPages).toBe(2)
+    } finally {
+      await pdf.loadingTask.destroy()
+    }
   })
 })

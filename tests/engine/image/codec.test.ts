@@ -177,6 +177,14 @@ describe('stripMetadata (tanpa encode ulang)', () => {
   it('JPEG dengan segmen non-APP yang tidak dikenal (mis. DNL berisi data): null, bukan disalin', async () => {
     const jpeg = await encodeImage(makePhoto(40, 24), 'jpeg', 80)
     expect(stripMetadata(insertAfterSoi(jpeg, seg(0xdc, enc('GPS rahasia'))))).toBeNull()
+    expect(stripMetadata(insertAfterSoi(jpeg, seg(0xc8, enc('GPS rahasia'))))).toBeNull()
+  })
+
+  it('JPEG dengan marker tak dikenal di wilayah scan (mis. JPGn berisi data): null', async () => {
+    const jpeg = await encodeImage(makePhoto(40, 24), 'jpeg', 80)
+    const end = jpeg.length - 2 // sebelum FF D9
+    const bad = Uint8Array.from([...jpeg.subarray(0, end), ...seg(0xf0, enc('GPS rahasia')), 0xff, 0xd9])
+    expect(stripMetadata(bad)).toBeNull()
   })
 
   it('JPEG: data setelah EOI (mis. gambar kedua ber-Exif) ikut dibuang', async () => {

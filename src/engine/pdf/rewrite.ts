@@ -2,7 +2,7 @@ import { EncryptedPDFError, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, 
 import { unzlibSync, zlibSync } from 'fflate'
 import decodeJpeg from '@jsquash/jpeg/decode.js'
 import encodeJpeg from '@jsquash/jpeg/encode.js'
-import { ab, encodeImage } from '../image/codec'
+import { ab, encodeImage, stripJpegSegments } from '../image/codec'
 import { luma } from '../image/ops'
 import { EngineError, type RawImage } from '../types'
 import type { ImageEntry } from './images'
@@ -192,7 +192,18 @@ export function stripPdfMetadata(doc: PDFDocument): void {
       d.delete(name(k))
     }
   }
-  for (const [, obj] of doc.context.enumerateIndirectObjects()) strip(obj instanceof PDFDict ? obj : obj instanceof PDFStream ? obj.dict : null)
+  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+    strip(obj instanceof PDFDict ? obj : obj instanceof PDFStream ? obj.dict : null)
+    // Gambar JPEG yang tidak diganti bisa membawa Exif/GPS di dalam stream-nya: dibuang tanpa encode ulang.
+    // Hanya stream DCT murni (tanpa filter lain); kalau struktur JPEG-nya tidak dikenal, dibiarkan.
+    if (obj instanceof PDFRawStream && obj.dict.get(name('Filter')) === name('DCTDecode')) {
+      const clean = stripJpegSegments(obj.contents)
+      if (clean && clean.length < obj.contents.length) {
+        obj.dict.set(name('Length'), PDFNumber.of(clean.length))
+        doc.context.assign(ref, PDFRawStream.of(obj.dict, clean))
+      }
+    }
+  }
   strip(doc.catalog)
   for (const ref of orphans) doc.context.delete(ref)
 }

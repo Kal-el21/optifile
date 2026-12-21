@@ -70,14 +70,18 @@ export function stripMetadata(bytes: Uint8Array): Uint8Array | null {
 // Disimpan: APP0 JFIF, APP2 ICC_PROFILE, APP14 Adobe, dan segmen non-APP. Dibuang: APPn lain (Exif, XMP, IPTC) dan COM.
 // Data sesudah EOI (mis. gambar kedua ber-Exif) ikut dibuang.
 function stripJpeg(b: Uint8Array): Uint8Array | null {
-  if (readExifOrientation(b) !== 1) return null
+  return readExifOrientation(b) === 1 ? stripJpegSegments(b) : null
+}
+
+// Tanpa gerbang orientasi: untuk JPEG di dalam PDF, yang memang tidak memakai orientasi Exif.
+export function stripJpegSegments(b: Uint8Array): Uint8Array | null {
   const parts: Uint8Array[] = [b.subarray(0, 2)]
   let sos = 2
   for (const { marker, pos, start, end } of jpegSegments(b)) {
     if (end > b.length) return null
     const app = marker >= 0xe0 && marker <= 0xef
     // Segmen non-APP hanya yang dikenal (SOFn/DHT/DAC, DQT, DRI); marker lain tidak dipercaya: tolak.
-    const known = (marker >= 0xc0 && marker <= 0xcf) || marker === 0xdb || marker === 0xdd
+    const known = (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc8) || marker === 0xdb || marker === 0xdd
     if (!app && !known && marker !== 0xfe) return null
     const keep = app
       ? (marker === 0xe0 && textAt(b, start, 'JFIF\0')) || (marker === 0xe2 && textAt(b, start, 'ICC_PROFILE\0')) || (marker === 0xee && textAt(b, start, 'Adobe'))
@@ -87,7 +91,7 @@ function stripJpeg(b: Uint8Array): Uint8Array | null {
   }
   if (b[sos] !== 0xff || b[sos + 1] !== 0xda) return null
   // Di data gambar, 0xFF selalu diikuti 00 atau RSTn; marker lain hanya di antara scan (progresif).
-  // APPn/COM di antara scan tidak dibuang satu per satu: ditolak saja.
+  // Di antara scan hanya marker yang dikenal (SOS, DHT, DQT, DRI, DAC, RSTn, isian 0xFF); selain itu ditolak.
   let eoi = -1
   for (let i = sos + 2; i + 1 < b.length; i++) {
     if (b[i] !== 0xff) continue
@@ -96,7 +100,8 @@ function stripJpeg(b: Uint8Array): Uint8Array | null {
       eoi = i + 2
       break
     }
-    if ((m >= 0xe0 && m <= 0xef) || m === 0xfe) return null
+    const ok = m === 0x00 || m === 0xff || (m >= 0xd0 && m <= 0xd7) || m === 0xda || m === 0xc4 || m === 0xdb || m === 0xdd || m === 0xcc
+    if (!ok) return null
   }
   if (eoi < 0) return null
   parts.push(b.subarray(sos, eoi))
