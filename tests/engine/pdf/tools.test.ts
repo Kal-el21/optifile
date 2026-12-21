@@ -141,6 +141,20 @@ async function linkPdf(): Promise<Uint8Array> {
   return doc.save({ useObjectStreams: false })
 }
 
+// Anotasi di halaman 1 merujuk anotasi halaman 3 (berisi komentar rahasia) lewat kunci rujukan anotasi.
+async function annotRefPdf(key: 'IRT' | 'Popup' | 'Parent' | 'Rujukan'): Promise<Uint8Array> {
+  const doc = await PDFDocument.create({ updateMetadata: false })
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const pages = [1, 2, 3].map(() => doc.addPage([600, 800]))
+  pages[0].drawText('Halaman satu', { x: 50, y: 700, size: 20, font })
+  const ctx = doc.context
+  const secretAnnot = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', Rect: [0, 0, 10, 10], Contents: PDFString.of(SECRET) }))
+  pages[2].node.set(PDFName.of('Annots'), ctx.obj([secretAnnot]))
+  const kept = ctx.register(ctx.obj({ Type: 'Annot', Subtype: key === 'Popup' ? 'Text' : 'Popup', Rect: [0, 0, 10, 10], [key]: secretAnnot }))
+  pages[0].node.set(PDFName.of('Annots'), ctx.obj([kept]))
+  return doc.save({ useObjectStreams: false })
+}
+
 async function sharedFieldPdf(): Promise<Uint8Array> {
   const doc = await PDFDocument.create({ updateMetadata: false })
   const font = await doc.embedFont(StandardFonts.Helvetica)
@@ -164,6 +178,18 @@ describe('halaman yang dibuang tidak boleh tersisa di file', () => {
     const parts = await splitPages(src)
     expect(leaks(parts[0])).toBe(false)
     expect(await pageDicts(parts[0])).toBe(1)
+  })
+  it('komentar anotasi halaman yang dibuang lewat /IRT, /Popup, /Parent', async () => {
+    for (const key of ['IRT', 'Popup', 'Parent'] as const) {
+      const src = await annotRefPdf(key)
+      expect(leaks(src)).toBe(true)
+      const a = await arrangePages(src, { order: [0] })
+      expect([key, leaks(a)]).toEqual([key, false])
+      expect([key, leaks((await splitPages(src))[0])]).toEqual([key, false])
+    }
+  })
+  it('anotasi halaman yang dibuang lewat kunci tak dikenal: jaring pengaman menolak hasilnya', async () => {
+    await expect(arrangePages(await annotRefPdf('Rujukan'), { order: [0] })).rejects.toMatchObject({ code: 'verify-failed' })
   })
   it('field formulir yang dipakai bersama halaman yang dibuang', async () => {
     const src = await sharedFieldPdf()
@@ -460,6 +486,12 @@ describe('Form yang dipakai di beberapa konteks resource', () => {
     expect(xobjNames(pageRes)).toEqual(['F', 'G', 'Im1'])
     const f = pageRes.lookup(PDFName.of('XObject'), PDFDict).lookup(PDFName.of('F')) as any
     expect(xobjNames(f.dict.lookup(PDFName.of('Resources'), PDFDict))).toEqual(['G', 'Im1'])
+  })
+
+  it('Exif/GPS dibuang juga kalau /Filter berbentuk array [/DCTDecode]', async () => {
+    const src = await makePdfWithExifJpeg(200, true)
+    expect(Buffer.from(src).toString('latin1')).toContain('GPSLatitude')
+    expect(Buffer.from(await mergePdfs([src])).toString('latin1')).not.toContain('GPSLatitude')
   })
 
   it('Exif/GPS di dalam gambar JPEG ikut dibuang dari hasil gabung, gambar tetap terbaca', async () => {
