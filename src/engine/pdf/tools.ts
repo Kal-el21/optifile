@@ -1,4 +1,4 @@
-import { EncryptedPDFError, PDFArray, PDFButton, PDFBool, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFOptionList, PDFStream, PDFTextField, StandardFonts, degrees } from '@cantoo/pdf-lib'
+import { PDFArray, PDFButton, PDFBool, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFOptionList, PDFStream, PDFTextField, StandardFonts, degrees } from '@cantoo/pdf-lib'
 import { AUTO_JPEG_QUALITY } from '../config'
 import { decodeImage, encodeImage } from '../image/codec'
 import { flattenAlpha, hasAlpha } from '../image/ops'
@@ -6,7 +6,7 @@ import { EngineError } from '../types'
 import { decoded, pageContent, tokenize } from './content'
 import { loadPdfjs } from './pdfjs'
 import { renderPage } from './render'
-import { stripPdfMetadata, savePdf } from './rewrite'
+import { loadDoc, stripPdfMetadata, savePdf } from './rewrite'
 import { pageText, verifyPdf, type VerifyExpect } from './verify'
 
 export type PageOps = { order: number[]; rotate?: Record<number, 90 | 180 | 270> }
@@ -15,15 +15,6 @@ export type Paper = 'A4' | 'F4' | 'fit'
 const PAPER_PT = { A4: [595.28, 841.89], F4: [609.45, 935.43] } as const
 
 const n = (s: string) => PDFName.of(s)
-
-async function loadDoc(bytes: Uint8Array): Promise<PDFDocument> {
-  try {
-    return await PDFDocument.load(bytes, { updateMetadata: false })
-  } catch (e) {
-    if (e instanceof EncryptedPDFError) throw new EngineError('encrypted')
-    throw new EngineError('corrupt', e instanceof Error ? e.message : undefined)
-  }
-}
 
 // Teks ternormalkan semua halaman sebuah PDF (loadPdfjs sudah memetakan error ke EngineError).
 async function textsOf(bytes: Uint8Array): Promise<string[]> {
@@ -74,7 +65,7 @@ async function prepare(bytes: Uint8Array): Promise<{ doc: PDFDocument; texts: st
 // Rujukan itu diputus supaya halaman yang dibuang tidak ikut tersimpan.
 // Batasan yang diketahui: tautan antar halaman yang sama-sama dipertahankan ikut terputus
 // (sebelumnya pun mengarah ke salinan yatim). Bisa dipulihkan nanti kalau pengguna memintanya.
-function cutPageLinks(doc: PDFDocument): void {
+export function cutPageLinks(doc: PDFDocument): void {
   for (const page of doc.getPages()) {
     page.node.delete(n('B'))
     const annots = page.node.lookupMaybe(n('Annots'), PDFArray)
@@ -96,7 +87,8 @@ function cutPageLinks(doc: PDFDocument): void {
 // (namanya ikut dihitung), Form ber-/Resources mendapat salinan terpangkas. Dict yang dibagi dikloning dulu.
 // Content yang tak bisa dibaca: halaman dibiarkan utuh (tidak menebak), kecuali ada halaman yang dibuang:
 // gambar halaman itu bisa tertinggal, jadi ditolak.
-// Batasan yang diketahui: gambar yang hanya terjangkau lewat Pattern, Shading, atau ExtGState tidak dipangkas.
+// Gambar yang bisa dijangkau lewat tiling Pattern (punya /Resources) atau soft mask ExtGState tidak bisa dipangkas
+// per nama, jadi dianggap tak terbaca: ditolak kalau ada halaman yang dibuang. Shading tidak bisa memuat gambar.
 // Batasan yang diketahui: font Type3 tanpa /Resources yang memakai XObject halaman (Do di CharProcs) kehilangan gambarnya.
 class Unreadable extends Error {}
 
@@ -111,7 +103,18 @@ function drawnNames(bytes: Uint8Array): string[] {
   return used
 }
 
+function reachesImages(res: PDFDict): boolean {
+  const pats = res.lookupMaybe(n('Pattern'), PDFDict)
+  const gss = res.lookupMaybe(n('ExtGState'), PDFDict)
+  const dictOf = (o: unknown) => (o instanceof PDFStream ? o.dict : o instanceof PDFDict ? o : null)
+  return (
+    !!pats?.keys().some((k) => dictOf(pats.lookup(k))?.has(n('Resources'))) ||
+    !!gss?.keys().some((k) => dictOf(gss.lookup(k))?.lookup(n('SMask')) instanceof PDFDict)
+  )
+}
+
 function pruneResources(doc: PDFDocument, res: PDFDict, bytes: Uint8Array, seen: Set<PDFStream>): PDFDict {
+  if (reachesImages(res)) throw new Unreadable()
   const xo = res.lookupMaybe(n('XObject'), PDFDict)
   if (!xo) return res
   const keep = new Set<string>()

@@ -393,3 +393,43 @@ describe('putaran perbaikan 3', () => {
     await expect(mergePdfs([await doc.save({ useObjectStreams: false })])).rejects.toMatchObject({ code: 'unsupported' })
   })
 })
+
+describe('gambar lewat Pattern/ExtGState pada /Resources bersama', () => {
+  // Dua halaman berbagi satu /Resources. Halaman 2 menggambar foto 61x61 lewat tiling pattern,
+  // soft mask ExtGState, atau (aman) shading pattern tanpa gambar.
+  async function sharedPdf(kind: 'pattern' | 'smask' | 'shading') {
+    const doc = await PDFDocument.create({ updateMetadata: false })
+    const ctx = doc.context
+    const im = await doc.embedJpg(await encodeImage(makePhoto(61, 61), 'jpeg', 80))
+    const draw = 'q 61 0 0 61 0 0 cm /Im Do Q'
+    const res =
+      kind === 'pattern'
+        ? ctx.obj({ Pattern: { P1: ctx.register(ctx.stream(draw, { Type: 'Pattern', PatternType: 1, PaintType: 1, TilingType: 1, BBox: [0, 0, 61, 61], XStep: 61, YStep: 61, Resources: { XObject: { Im: im.ref } } })) } })
+        : kind === 'smask'
+          ? ctx.obj({ ExtGState: { GS1: ctx.obj({ Type: 'ExtGState', SMask: { Type: 'Mask', S: 'Luminosity', G: ctx.register(ctx.stream(draw, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 100, 100], Resources: { XObject: { Im: im.ref } } })) } }) } })
+          : ctx.obj({ Pattern: { P1: ctx.obj({ PatternType: 2, Shading: { ShadingType: 2, ColorSpace: 'DeviceRGB', Coords: [0, 0, 100, 0], Function: { FunctionType: 2, Domain: [0, 1], C0: [1, 0, 0], C1: [0, 0, 1], N: 1 } } }) } })
+    const use = kind === 'smask' ? 'q /GS1 gs 0 0 100 100 re f Q' : 'q /Pattern cs /P1 scn 0 0 100 100 re f Q'
+    for (const c of ['q 0 0 1 rg 0 0 50 50 re f Q', use]) {
+      const page = doc.addPage([600, 800])
+      page.node.set(PDFName.of('Resources'), res)
+      page.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(c)))
+    }
+    return doc.save({ useObjectStreams: false })
+  }
+
+  it.each(['pattern', 'smask'] as const)('%s: arrange/split yang membuang halaman → unsupported', async (kind) => {
+    const src = await sharedPdf(kind)
+    await expect(arrangePages(src, { order: [0] })).rejects.toMatchObject({ code: 'unsupported' })
+    await expect(splitPages(src)).rejects.toMatchObject({ code: 'unsupported' })
+  })
+
+  it.each(['pattern', 'smask'] as const)('%s: merge dan arrange tanpa membuang halaman tetap jalan', async (kind) => {
+    const src = await sharedPdf(kind)
+    expect((await load(await arrangePages(src, { order: [1, 0] }))).getPageCount()).toBe(2)
+    expect((await load(await mergePdfs([src, src]))).getPageCount()).toBe(4)
+  })
+
+  it('shading pattern (tanpa gambar) tidak menghalangi arrange yang membuang halaman', async () => {
+    expect((await load(await arrangePages(await sharedPdf('shading'), { order: [0] }))).getPageCount()).toBe(1)
+  })
+})

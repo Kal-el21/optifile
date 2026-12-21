@@ -21,3 +21,6 @@ export const IMAGE_MIN_SHORT_SIDE_PX = 600 // batas terbaca untuk gambar lepas
 
 // Akhiran nama hasil; sengaja bukan nama aplikasi
 export const OUTPUT_SUFFIX = '-kecil'
+
+// Batas piksel satu render halaman (~64 MB RGBA): halaman besar (A0, MediaBox raksasa) dirender di bawah dpi yang diminta
+export const MAX_RENDER_PIXELS = 16_000_000

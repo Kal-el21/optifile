@@ -1,9 +1,9 @@
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObject, PDFRawStream, PDFRef, PDFStream } from '@cantoo/pdf-lib'
+import { EncryptedPDFError, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObject, PDFRawStream, PDFRef, PDFStream } from '@cantoo/pdf-lib'
 import { unzlibSync, zlibSync } from 'fflate'
 import decodeJpeg from '@jsquash/jpeg/decode.js'
 import encodeJpeg from '@jsquash/jpeg/encode.js'
 import { encodeImage } from '../image/codec'
-import type { RawImage } from '../types'
+import { EngineError, type RawImage } from '../types'
 import type { ImageEntry } from './images'
 
 export type Replacement = { mode: 'jpeg-color' | 'jpeg-gray' | 'bilevel'; image: RawImage; quality?: number }
@@ -216,6 +216,17 @@ export function dropUnreachable(doc: PDFDocument): void {
     else if (o instanceof PDFStream) stack.push(o.dict)
   }
   for (const [ref] of ctx.enumerateIndirectObjects()) if (!seen.has(ref)) ctx.delete(ref)
+}
+
+// Membuka PDF dengan pdf-lib untuk diolah, error dipetakan ke kode mesin. pdf.js bisa membuka PDF
+// berpassword pemilik saja, pdf-lib tidak, jadi pemetaan ini tetap perlu walau inspectPdf sudah lolos.
+export async function loadDoc(bytes: Uint8Array): Promise<PDFDocument> {
+  try {
+    return await PDFDocument.load(bytes, { updateMetadata: false })
+  } catch (e) {
+    if (e instanceof EncryptedPDFError) throw new EngineError('encrypted')
+    throw new EngineError('corrupt', e instanceof Error ? e.message : undefined)
+  }
 }
 
 export function savePdf(doc: PDFDocument): Promise<Uint8Array> {

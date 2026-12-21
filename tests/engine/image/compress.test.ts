@@ -4,6 +4,7 @@ import { decodeImage, encodeImage } from '../../../src/engine/image/codec'
 import { compressImage, convertImage } from '../../../src/engine/image/compress'
 import { fitToTarget } from '../../../src/engine/image/target'
 import { sniff } from '../../../src/engine/sniff'
+import { readCodes } from '../../../src/engine/codes'
 import { makePhoto, makeQrImage } from '../../fixtures'
 
 const fake = async (q: number) => new Uint8Array(q * 1000)
@@ -144,4 +145,55 @@ describe('convertImage', () => {
     expect(r.notes).toContain('alpha-flattened')
     expect((await decodeImage(r.bytes)).width).toBe(40)
   })
+})
+
+// Foto dengan QR ditempel di pojok kiri atas.
+function photoWithQr(w: number, h: number, text: string, qrSize: number) {
+  const img = makePhoto(w, h)
+  const qr = makeQrImage(text, qrSize)
+  for (let y = 0; y < qrSize; y++) img.data.set(qr.data.subarray(y * qrSize * 4, (y + 1) * qrSize * 4), ((y + 40) * w + 40) * 4)
+  return img
+}
+
+describe('compressImage: perbaikan tinjauan akhir', () => {
+  it('gambar kecil yang sudah dioptimalkan: hasil encode ulang diberi catatan not-smaller, tanpa Exif', async () => {
+    const orig = withExif(await encodeImage(makePhoto(1200, 900), 'jpeg', 60))
+    const r = await compressImage(orig, { targetBytes: 5 * 1024 * 1024 })
+    expect(r.candidates).toHaveLength(1)
+    const c = r.candidates[0]
+    expect(c.notes).toContain('not-smaller')
+    expect(hasExif(c.bytes)).toBe(false)
+    expect(same(c.bytes, orig)).toBe(false)
+  })
+
+  it('catatan not-smaller hanya ada kalau hasil tidak lebih kecil dari asli', async () => {
+    const orig = await encodeImage(makePhoto(800, 600), 'jpeg', 95)
+    const r = await compressImage(orig, { targetBytes: 5 * 1024 * 1024 })
+    for (const c of r.candidates) expect(c.notes.includes('not-smaller')).toBe(c.bytes.length >= orig.length)
+  })
+
+  it('QR besar tetap terbaca di setiap kandidat terbaca', async () => {
+    const orig = await encodeImage(photoWithQr(1600, 1200, 'TIKET-2026-ABC', 500), 'jpeg', 92)
+    const r = await compressImage(orig, { targetBytes: 120 * 1024 })
+    const readable = r.candidates.filter((c) => c.readable)
+    expect(readable.length).toBeGreaterThan(0)
+    for (const c of readable) expect(await readCodes(await decodeImage(c.bytes))).toEqual(['TIKET-2026-ABC'])
+  }, 60_000)
+
+  it('QR kecil yang rusak saat diperkecil: kandidat itu tidak ditawarkan sebagai terbaca', async () => {
+    const orig = await encodeImage(photoWithQr(3000, 2000, 'SERTIFIKAT-0001', 130), 'jpeg', 92)
+    expect(await readCodes(await decodeImage(orig))).toEqual(['SERTIFIKAT-0001'])
+    // Di 25 KB versi hitam-putih dan whitened kehilangan QR; color dan gray masih membawanya.
+    const r = await compressImage(orig, { targetBytes: 25 * 1024 })
+    const readable = r.candidates.filter((x) => x.readable)
+    expect(readable.length).toBeGreaterThan(0)
+    for (const c of readable) expect(await readCodes(await decodeImage(c.bytes))).toEqual(['SERTIFIKAT-0001'])
+  }, 60_000)
+
+  it('versi paksa yang tetap tidak muat tidak ditawarkan', async () => {
+    const jpg = await encodeImage(makePhoto(1200, 900), 'jpeg', 95)
+    const r = await compressImage(jpg, { targetBytes: 500 })
+    for (const c of r.candidates) expect(c.bytes.length).toBeLessThanOrEqual(500)
+    expect(r.smallestReadableBytes).toBeGreaterThan(500)
+  }, 30_000)
 })

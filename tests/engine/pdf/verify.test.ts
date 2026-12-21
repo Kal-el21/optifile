@@ -5,7 +5,8 @@ import { loadPdfjs } from '../../../src/engine/pdf/pdfjs'
 import { renderPage } from '../../../src/engine/pdf/render'
 import { collectExpectations, verifyPdf } from '../../../src/engine/pdf/verify'
 import { encodeImage } from '../../../src/engine/image/codec'
-import { makePhoto, makePngPdf, makeScanPdf, makeTextPdf } from '../../fixtures'
+import { MAX_RENDER_PIXELS } from '../../../src/engine/config'
+import { makePhoto, makePngPdf, makeQrImage, makeScanPdf, makeTextPdf } from '../../fixtures'
 
 async function textPdf(lines: string[], pages = 1): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
@@ -123,4 +124,26 @@ describe('jalur khusus', () => {
       vi.unstubAllGlobals()
     }
   })
+})
+
+describe('batas piksel render', () => {
+  it('halaman A0 dirender di bawah MAX_RENDER_PIXELS; kode tetap terbaca dan verifikasi lolos', async () => {
+    const doc = await PDFDocument.create()
+    const page = doc.addPage([2384, 3370])
+    const png = await doc.embedPng(await encodeImage(makeQrImage('A0-PETA-123', 400), 'png'))
+    page.drawImage(png, { x: 400, y: 1000, width: 1500, height: 1500 })
+    const pdf = await doc.save()
+    const p = await loadPdfjs(pdf)
+    try {
+      const img = await renderPage(p, 0, 150)
+      expect(img.width * img.height).toBeLessThanOrEqual(MAX_RENDER_PIXELS)
+      // Rasio halaman tetap
+      expect(img.width / img.height).toBeCloseTo(2384 / 3370, 2)
+    } finally {
+      await p.loadingTask.destroy()
+    }
+    const expect0 = await collectExpectations(pdf, { textPages: [] })
+    expect(expect0.codes.get(0)).toEqual(['A0-PETA-123'])
+    expect(await verifyPdf(pdf, expect0)).toEqual({ ok: true })
+  }, 60_000)
 })

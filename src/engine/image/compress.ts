@@ -1,4 +1,5 @@
 import { AUTO_JPEG_QUALITY, IMAGE_MIN_SHORT_SIDE_PX, MIN_JPEG_QUALITY, PREFERRED_JPEG_QUALITY } from '../config'
+import { readCodes, sameCodes } from '../codes'
 import { EngineError, type Candidate, type CandidateKind, type RawImage } from '../types'
 import { decodeImage, encodeImage } from './codec'
 import { flattenAlpha, hasAlpha, looksLikePhonePhoto, resize, toBlackWhite, toGray, whitenBackground } from './ops'
@@ -93,11 +94,17 @@ export async function compressImage(
   let img = await decodeImage(bytes)
   const baseNotes: string[] = []
   if (out === 'jpeg' && hasAlpha(img)) (img = flattenAlpha(img)), baseNotes.push('alpha-flattened')
+  // 'not-smaller': hasil tetap encode ulang (metadata hilang), tapi tidak lebih kecil dari file asli.
   const make = (kind: CandidateKind, f: Found, forced = false): Candidate => ({
     kind, bytes: f.bytes, readable: f.fit && !forced, forced,
-    notes: [...baseNotes, ...(f.scale !== 1 ? ['resized'] : []), ...(f.quality !== null ? [`q:${f.quality}`] : []),
+    notes: [...baseNotes, ...(f.bytes.length >= bytes.length ? ['not-smaller'] : []), ...(f.scale !== 1 ? ['resized'] : []), ...(f.quality !== null ? [`q:${f.quality}`] : []),
       ...(f.quality !== null && f.quality < PREFERRED_JPEG_QUALITY ? ['below-preferred-quality'] : [])],
   })
+
+  // QR/barcode yang terbaca di asli harus tetap terbaca (spesifikasi "masih terbaca"). Dibaca sekali dari asli;
+  // tanpa kode, pemeriksaan per kandidat dilewati.
+  const codes = await readCodes(img)
+  const keepsCodes = async (b: Uint8Array) => !codes.length || sameCodes(await readCodes(await decodeImage(b)).catch(() => []), codes)
 
   // Probe 1 (prediksi skala): turunkan ke ~1 MP, ukur byte per piksel.
   const fullPixels = img.width * img.height
@@ -114,9 +121,15 @@ export async function compressImage(
 
   // Langkah otomatis: tanpa resize, selalu hasil encode ulang (bersih dari metadata). Dilewati bila jelas tidak muat.
   if (predictedFull <= AUTO_SKIP_RATIO * max) {
-    const auto = await encodeImage(img, out, AUTO_JPEG_QUALITY)
-    if (auto.length <= max) {
-      return { original: bytes.length, candidates: [make('auto', { bytes: auto, fit: true, scale: 1, quality: AUTO_JPEG_QUALITY })], smallestReadableBytes: null }
+    let auto = await encodeImage(img, out, AUTO_JPEG_QUALITY)
+    let q = AUTO_JPEG_QUALITY
+    // Asli sudah lebih kecil (mis. JPEG yang sudah dioptimalkan): coba juga kualitas PREFERRED, ambil yang terkecil.
+    if (auto.length >= bytes.length) {
+      const alt = await encodeImage(img, out, PREFERRED_JPEG_QUALITY)
+      if (alt.length < auto.length) (auto = alt), (q = PREFERRED_JPEG_QUALITY)
+    }
+    if (auto.length <= max && (await keepsCodes(auto))) {
+      return { original: bytes.length, candidates: [make('auto', { bytes: auto, fit: true, scale: 1, quality: q })], smallestReadableBytes: null }
     }
   }
 
@@ -140,6 +153,8 @@ export async function compressImage(
     const f = await findVariant(scaled, build, out, max, start, floor, MIN_JPEG_QUALITY, PREFERRED_JPEG_QUALITY, lossless, hintQ)
     // Skala dan kualitas hasil 'color' jadi titik awal varian lain (hampir selalu tidak lebih besar).
     if (kind === 'color') (start = f.scale), (hintQ = f.quality ?? undefined)
+    // Kode yang hilang = tidak terbaca: tidak ditawarkan, dan ukurannya tidak dihitung sebagai terbaca.
+    if (!(await keepsCodes(f.bytes))) continue
     floorSizes.push(f.bytes.length)
     if (f.fit) candidates.push(make(kind, f))
   }
@@ -149,9 +164,9 @@ export async function compressImage(
   const forcedFloor = short > FORCED_MIN_SHORT_SIDE_PX ? Math.min(floor, FORCED_MIN_SHORT_SIDE_PX / short) : 1
   for (const [kind, build] of variants.filter(([k]) => k === 'gray' || k === 'color')) {
     const f = await findVariant(scaled, build, out, max, floor, forcedFloor, FORCED_MIN_Q, FORCED_MIN_Q, false)
-    candidates.push(make(kind, f, true))
+    if (f.fit) candidates.push(make(kind, f, true))
   }
-  return { original: bytes.length, candidates, smallestReadableBytes: Math.min(...floorSizes) }
+  return { original: bytes.length, candidates, smallestReadableBytes: floorSizes.length ? Math.min(...floorSizes) : null }
 }
 
 export async function convertImage(

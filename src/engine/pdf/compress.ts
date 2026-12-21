@@ -10,7 +10,8 @@ import { listImages, prefilterImage, type ImageEntry, type SkipReason } from './
 import { inspectPdf, type PdfInfo } from './inspect'
 import { loadPdfjs } from './pdfjs'
 import { renderPage } from './render'
-import { decodePdfImage, encodeGrayJpeg, replacePdfImage, savePdf, stripPdfMetadata, type Replacement } from './rewrite'
+import { cutPageLinks } from './tools'
+import { decodePdfImage, encodeGrayJpeg, loadDoc, replacePdfImage, savePdf, stripPdfMetadata, type Replacement } from './rewrite'
 import { collectExpectations, verifyPdf, type VerifyExpect, type VerifyResult } from './verify'
 
 export type PdfCompressOptions = { targetBytes: number; stripMetadata: boolean; allowSignedOrPdfa: boolean }
@@ -49,6 +50,9 @@ export function paramsAt(s: number, floor: number, native: number): { dpi: numbe
 }
 
 const floorOf = (p: Plan, mode: Mode) => (!p.scan ? FLOOR_DPI_TEXT_IMAGE : mode === 'bw' ? FLOOR_DPI_SCAN_BW : FLOOR_DPI_SCAN_COLOR)
+// pt per piksel di sumbu yang paling besar: gambar yang ditarik tidak boleh jatuh di bawah batas dpi di sumbu mana pun.
+// null = ukuran tampil tidak diketahui.
+const ptPerPx = (e: ImageEntry) => (e.maxDisplayPt ? Math.max(e.maxDisplayPt.width / e.width, e.maxDisplayPt.height / e.height) : null)
 const isGrayCs = (e: ImageEntry) => e.colorSpace === 'DeviceGray' || e.colorSpace === 'ICCBased:1'
 
 // Tanpa kualitas: kualitas ditambahkan saat encode supaya hasil olahan bisa dipakai ulang antar-percobaan.
@@ -89,7 +93,7 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
   // Kalau gagal, biarkan error naik: expect kosong akan mematikan pemeriksaan teks dan kode.
   const expect = await collectExpectations(bytes, { textPages: info.hasText.flatMap((t, i) => (t ? [i] : [])) })
 
-  const source = await PDFDocument.load(bytes, { updateMetadata: false })
+  const source = await loadDoc(bytes)
   const pageArea = source.getPages().map((pg) => pg.getWidth() * pg.getHeight())
   const skipCount = new Map<SkipReason, number>()
   const skip = (r: SkipReason) => skipCount.set(r, (skipCount.get(r) ?? 0) + 1)
@@ -134,13 +138,15 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
   // Satu hasil olahan (skala + warna) disimpan: di s > 0,5 dpi tetap, jadi pencarian cukup encode ulang.
   let made: { key: string; r: Replacement } | null = null
   const prepare = async (p: Plan, mode: Mode, dpi: number): Promise<Replacement | null> => {
-    const key = `${p.entry.ref}|${mode}|${dpi}`
+    const k = ptPerPx(p.entry)
+    // Ukuran tampil tidak diketahui: dpi tidak berpengaruh, jadi tidak ikut kunci (olahan dipakai ulang).
+    const key = `${p.entry.ref}|${mode}|${k ? dpi : 0}`
     if (made?.key === key) return made.r
     made = null
     let img = await original(p.entry)
     if (!img) return null
     // Ukuran tampil tidak diketahui: resolusi tidak pernah diturunkan, hanya kualitas/warna.
-    if (p.entry.maxDisplayPt) img = await scaleToMaxDpi(img, p.entry.maxDisplayPt.width, dpi)
+    if (k) img = await scaleToMaxDpi(img, p.entry.width * k, dpi)
     made = { key, r: replacement(mode, p, img) }
     return made.r
   }
@@ -151,12 +157,12 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
   let reversed = false
   // Setiap percobaan memuat ulang file asli agar tidak saling mencemari.
   const build = async (mode: Mode, sOf: (p: Plan) => number): Promise<Built> => {
-    const doc = await PDFDocument.load(bytes, { updateMetadata: false })
+    const doc = await loadDoc(bytes)
     const out: Built = { bytes, written: [], minQ: Infinity, resized: false }
     reversed = !reversed
     for (const p of reversed ? [...plans].reverse() : plans) {
-      const d = p.entry.maxDisplayPt
-      const { dpi, q } = paramsAt(sOf(p), floorOf(p, mode), d ? (p.entry.width * 72) / d.width : Infinity)
+      const k = ptPerPx(p.entry)
+      const { dpi, q } = paramsAt(sOf(p), floorOf(p, mode), k ? 72 / k : Infinity)
       try {
         const prepared = await prepare(p, mode, dpi)
         if (!prepared) continue
@@ -189,8 +195,11 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
   })
 
   // Langkah otomatis (s = 0)
-  const auto = await build('auto', () => 0)
+  let auto: Built | null = await build('auto', () => 0)
   if (auto.bytes.length <= max && (await check(auto, expect)).ok) return result([make('auto', auto)])
+  // Sesudah ini hanya ukurannya yang dipakai: byte hasil otomatis dilepas, tidak ditahan selama pencarian.
+  const autoSize = auto.bytes.length
+  auto = null
 
   // Nilai s terkecil (kualitas terbaik) yang muat, dicari di [lo, hi]. Kalau hi pun tidak muat, b = top (tidak muat).
   // Titik uji ditaksir dari ukuran di kedua ujung (skala log), dijaga tetap di 10-90% selang; tanpa ukuran lo = biner biasa.
@@ -221,7 +230,7 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
   // Hasil s = 1 yang tidak muat: hanya ukurannya yang disimpan (byte dilepas), dibangun ulang saat diperiksa.
   const overTarget: { kind: Mode; size: number }[] = []
   for (const kind of kinds) {
-    const { b, s, top } = await search(kind, 0, 1, auto.bytes.length)
+    const { b, s, top } = await search(kind, 0, 1, autoSize)
     if (top.bytes.length > max) {
       overTarget.push({ kind, size: top.bytes.length })
       continue
@@ -263,7 +272,7 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
 // Halaman teks dirender abu-abu di FLOOR_DPI_TEXT_IMAGE; halaman scan diambil dari hasil 'gray'.
 async function rasterize(original: Uint8Array, info: PdfInfo, strip: boolean, gray: Built | null): Promise<Built | null> {
   if (gray && !(await decodesBack(gray.bytes, gray.written))) return null
-  const src = await PDFDocument.load(gray?.bytes ?? original, { updateMetadata: false })
+  const src = await loadDoc(gray?.bytes ?? original)
   const out = await PDFDocument.create({ updateMetadata: false })
   const scanIdx = info.pages.flatMap((k, i) => (k === 'scan' ? [i] : []))
   // Disalin sekaligus supaya gambar yang dipakai beberapa halaman tidak tergandakan.
@@ -277,9 +286,12 @@ async function rasterize(original: Uint8Array, info: PdfInfo, strip: boolean, gr
         out.addPage(pg)
         continue
       }
+      // Ukuran halaman diambil dari halaman asli: render halaman besar bisa dibatasi di bawah FLOOR_DPI_TEXT_IMAGE.
+      const { width: w, height: h } = (await pdf.getPage(i + 1)).getViewport({ scale: 1 })
       const img = toGray(await renderPage(pdf, i, FLOOR_DPI_TEXT_IMAGE))
+      // Halaman yang terlalu besar tidak bisa dijadikan gambar yang masih terbaca: lebih baik tidak ada versi ini.
+      if (img.width < Math.floor((w / 72) * FLOOR_DPI_TEXT_IMAGE)) return null
       const jpg = await out.embedJpg(await encodeGrayJpeg(img, PREFERRED_JPEG_QUALITY))
-      const [w, h] = [(img.width * 72) / FLOOR_DPI_TEXT_IMAGE, (img.height * 72) / FLOOR_DPI_TEXT_IMAGE]
       out.addPage([w, h]).drawImage(jpg, { x: 0, y: 0, width: w, height: h })
       written.push({ ref: jpg.ref, width: img.width, height: img.height })
     }
@@ -287,6 +299,8 @@ async function rasterize(original: Uint8Array, info: PdfInfo, strip: boolean, gr
     await pdf.loadingTask.destroy()
   }
   // Info dokumen ikut dibawa kalau metadata tidak diminta dihapus.
+  // Tautan halaman scan (/Dest, /P, ...) menyeret halaman teks asli ikut tersalin: diputus supaya terbuang saat disimpan.
+  cutPageLinks(out)
   const meta = src.context.lookup(src.context.trailerInfo.Info)
   if (!strip && meta instanceof PDFDict) out.context.trailerInfo.Info = out.context.register(PDFObjectCopier.for(src.context, out.context).copy(meta))
   return { bytes: await savePdf(out), written, minQ: Math.min(gray?.minQ ?? Infinity, PREFERRED_JPEG_QUALITY), resized: true }

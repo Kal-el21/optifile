@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  PDFDocument, PDFName, PDFRawStream, StandardFonts, TextRenderingMode, popGraphicsState, pushGraphicsState, setTextRenderingMode,
+  PDFDict, PDFDocument, PDFName, PDFRawStream, StandardFonts, TextRenderingMode, popGraphicsState, pushGraphicsState, setTextRenderingMode,
 } from '@cantoo/pdf-lib'
 import { compressPdf, decodesBack, paramsAt } from '../../../src/engine/pdf/compress'
 import * as rewrite from '../../../src/engine/pdf/rewrite'
@@ -13,9 +13,10 @@ import { loadPdfjs } from '../../../src/engine/pdf/pdfjs'
 import { renderPage } from '../../../src/engine/pdf/render'
 import { readCodes } from '../../../src/engine/codes'
 import { encodeImage } from '../../../src/engine/image/codec'
+import * as ops from '../../../src/engine/image/ops'
 import { isFewColors, resize, scaleToMaxDpi } from '../../../src/engine/image/ops'
 import { EngineError, type RawImage } from '../../../src/engine/types'
-import { makePhoto, makeQrImage, makeScanPdf, makeSignedPdf, makeTextPdf } from '../../fixtures'
+import { makePhoto, makeQrImage, makeScanPdf, makeSharedImagePdf, makeSignedPdf, makeTextPdf } from '../../fixtures'
 
 async function textOf(bytes: Uint8Array, page = 0): Promise<string> {
   const pdf = await loadPdfjs(bytes)
@@ -162,6 +163,17 @@ describe('compressPdf', () => {
     const out = await PDFDocument.load(r.candidates[0].bytes)
     expect([out.getPageCount(), out.getTitle()]).toEqual([1, 'Lamaran kerja'])
     expect(r.candidates[0].bytes.length).toBeLessThanOrEqual(100 * 1024)
+  })
+
+  it('halaman teks A0: render dibatasi di bawah batas terbaca, jadi tidak ada versi rasterized yang "terbaca"', async () => {
+    const doc = await PDFDocument.create()
+    const font = await doc.embedFont(StandardFonts.Helvetica)
+    doc.addPage([2384, 3370]).drawText('Poster pengumuman', { x: 100, y: 3000, size: 60, font })
+    const junk = new Uint8Array(200 * 1024)
+    for (let i = 0; i < junk.length; i++) junk[i] = (i * 2654435761) >>> 24
+    doc.catalog.set(PDFName.of('Sampah'), doc.context.register(doc.context.stream(junk)))
+    const r = await compressPdf(await doc.save(), { targetBytes: 150 * 1024, stripMetadata: true, allowSignedOrPdfa: false })
+    expect(r.candidates.some((c) => c.kind === 'rasterized' && c.readable)).toBe(false)
   })
 
   it('PDF bertanda tangan: ditolak kecuali diizinkan', async () => {
@@ -354,4 +366,73 @@ describe('decodesBack', () => {
     bad.context.assign(e.ref, next)
     expect(await decodesBack(await savePdf(bad), written)).toBe(false)
   })
+})
+
+describe('perbaikan tinjauan akhir', () => {
+  it('PDF dengan password pemilik saja (password pengguna kosong) → EngineError encrypted', async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage([600, 800])
+    doc.encrypt({ userPassword: '', ownerPassword: 'pemilik' })
+    const pdf = await doc.save()
+    await expect(compressPdf(pdf, { targetBytes: 1e6, stripMetadata: true, allowSignedOrPdfa: false })).rejects.toMatchObject({ code: 'encrypted' })
+  })
+
+  it('gambar yang ditarik (1000x1000 px tampil 100x500 pt): sumbu tinggi tidak turun di bawah batas', async () => {
+    const doc = await PDFDocument.create()
+    const page = doc.addPage([600, 800])
+    page.drawText('Laporan dengan gambar ditarik', { x: 50, y: 750, size: 14, font: await doc.embedFont(StandardFonts.Helvetica) })
+    const jpg = await doc.embedJpg(await encodeImage(makePhoto(1000, 1000), 'jpeg', 90))
+    page.drawImage(jpg, { x: 300, y: 100, width: 100, height: 500 })
+    const pdf = await doc.save()
+    // 1000 px di 500 pt = 144 dpi, sudah di bawah batas 150 dpi halaman teks: resolusi tidak boleh turun.
+    const r = await compressPdf(pdf, { targetBytes: Math.round(pdf.length * 0.6), stripMetadata: true, allowSignedOrPdfa: false })
+    const readable = r.candidates.filter((c) => c.readable)
+    expect(readable.length).toBeGreaterThan(0)
+    for (const c of readable) {
+      for (const e of listImages(await PDFDocument.load(c.bytes))) expect([e.width, e.height]).toEqual([1000, 1000])
+    }
+  }, 60_000)
+
+  it('versi rasterized tidak membawa halaman teks asli lewat tautan /Dest halaman scan', async () => {
+    const doc = await PDFDocument.create()
+    const font = await doc.embedFont(StandardFonts.Helvetica)
+    const p0 = doc.addPage([600, 800])
+    p0.drawText('Rahasia gaji karyawan', { x: 50, y: 700, size: 20, font })
+    const p1 = doc.addPage([600, 800])
+    const jpg = await doc.embedJpg(await encodeImage(makePhoto(400, 533), 'jpeg', 80))
+    p1.drawImage(jpg, { x: 0, y: 0, width: 600, height: 800 })
+    const ctx = doc.context
+    p1.node.set(PDFName.of('Annots'), ctx.obj([ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [0, 0, 100, 100], Dest: [p0.ref, 'Fit'] }))]))
+    const junk = new Uint8Array(200 * 1024)
+    for (let i = 0; i < junk.length; i++) junk[i] = (i * 2654435761) >>> 24
+    doc.catalog.set(PDFName.of('Sampah'), ctx.register(ctx.stream(junk)))
+    const pdf = await doc.save()
+    const r = await compressPdf(pdf, { targetBytes: 100 * 1024, stripMetadata: true, allowSignedOrPdfa: false })
+    const c = r.candidates.find((x) => x.kind === 'rasterized')
+    expect(c).toBeDefined()
+    const out = await PDFDocument.load(c!.bytes)
+    const tree = new Set(out.getPages().map((p) => p.ref))
+    for (const [ref, obj] of out.context.enumerateIndirectObjects()) {
+      expect(obj instanceof PDFDict && obj.get(PDFName.of('Type')) === PDFName.of('Font')).toBe(false)
+      if (obj instanceof PDFDict && obj.get(PDFName.of('Type')) === PDFName.of('Page')) expect(tree.has(ref)).toBe(true)
+    }
+    expect([await textOf(c!.bytes, 0), await textOf(c!.bytes, 1)]).toEqual(['', ''])
+  }, 60_000)
+
+  it('ukuran tampil tidak diketahui: olahan abu-abu tidak dibuat ulang tiap langkah pencarian', async () => {
+    const doc = await PDFDocument.load(await makeSharedImagePdf([100, 400]), { updateMetadata: false })
+    const bad = doc.context.register(doc.context.stream(new Uint8Array([1, 2, 3, 4]), { Filter: 'FlateDecode' }))
+    doc.getPage(1).node.set(PDFName.of('Contents'), bad)
+    const pdf = await doc.save()
+    expect(listImages(await PDFDocument.load(pdf))[0].maxDisplayPt).toBeNull()
+    const spy = vi.spyOn(ops, 'toGray')
+    try {
+      // Target ini memaksa jalur versi paksa (s > 1), tempat dpi berubah tiap langkah.
+      await compressPdf(pdf, { targetBytes: Math.round(pdf.length * 0.11), stripMetadata: true, allowSignedOrPdfa: false })
+      // Satu gambar: abu-abu cukup dibuat sekali per pergantian mode, bukan per dpi.
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(3)
+    } finally {
+      spy.mockRestore()
+    }
+  }, 60_000)
 })
