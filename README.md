@@ -10,7 +10,12 @@ Aplikasi web untuk memperkecil dan mengonversi dokumen (PDF, gambar) langsung di
 
 ## Status
 
-Dalam pengembangan.
+Dalam pengembangan. Mesin pemrosesan (memperkecil PDF dan gambar, mengubah
+format, gabung, atur, dan pisah PDF) sudah ada dan teruji otomatis. Tampilan
+belum dibuat.
+
+Rancangan dan alasan di balik keputusan teknisnya ada di
+[docs/rancangan](docs/rancangan/2026-12-20-v1-design.md).
 
 ## Pengembangan
 
