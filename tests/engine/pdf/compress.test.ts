@@ -151,10 +151,11 @@ describe('compressPdf', () => {
   it('PDF teks yang tidak bisa dikecilkan lewat gambar: kandidat rasterized, Info tetap kalau tidak dihapus', async () => {
     const doc = await PDFDocument.load(await makeTextPdf(), { updateMetadata: false })
     doc.setTitle('Lamaran kerja')
-    // Objek sampah tak terpakai yang tidak bisa dikompres: membuat file besar tanpa gambar
+    // Objek sampah yang tidak bisa dikompres: membuat file besar tanpa gambar. Harus dirujuk dari katalog,
+    // kalau tidak ia dibuang saat disimpan.
     const junk = new Uint8Array(200 * 1024)
     for (let i = 0; i < junk.length; i++) junk[i] = (i * 2654435761) >>> 24
-    doc.context.register(doc.context.stream(junk))
+    doc.catalog.set(PDFName.of('Sampah'), doc.context.register(doc.context.stream(junk)))
     const pdf = await doc.save()
     const r = await compressPdf(pdf, { targetBytes: 100 * 1024, stripMetadata: false, allowSignedOrPdfa: false })
     expect(r.candidates.map((c) => [c.kind, c.readable, c.notes.includes('text-lost')])).toEqual([['rasterized', true, true]])

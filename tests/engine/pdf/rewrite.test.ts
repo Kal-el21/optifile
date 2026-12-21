@@ -255,3 +255,31 @@ describe('stripPdfMetadata', () => {
     expect(dictOf(re, e2).has(key('Metadata'))).toBe(false)
   })
 })
+
+describe('dropUnreachable (lewat savePdf)', () => {
+  const has = (bytes: Uint8Array, m: string) => new TextDecoder('latin1').decode(bytes).includes(m)
+
+  it('objek yatim di file asli tidak ikut tertulis', async () => {
+    const doc = await load(await makeTextPdf({ withPhoto: true }))
+    doc.context.register(doc.context.stream('SISA-REVISI-LAMA', { Type: 'XObject' }))
+    expect(has(await doc.save({ useObjectStreams: false }), 'SISA-REVISI-LAMA')).toBe(true)
+    expect(has(await savePdf(doc), 'SISA-REVISI-LAMA')).toBe(false)
+  })
+
+  it('isi /PieceInfo langsung (dict inline) hilang setelah strip', async () => {
+    const doc = await load(await makeTextPdf({ withPhoto: true }))
+    const data = doc.context.register(doc.context.stream('DATA-PRIVAT-APP', { Type: 'XObject' }))
+    const page = doc.getPage(0).node
+    page.set(key('PieceInfo'), doc.context.obj({ App: { Private: data } }))
+    stripPdfMetadata(doc)
+    expect(has(await savePdf(doc), 'DATA-PRIVAT-APP')).toBe(false)
+  })
+
+  it('objek yang masih dirujuk tetap ada', async () => {
+    const bytes = await makeTextPdf({ withPhoto: true })
+    const out = await savePdf(await load(bytes))
+    const re = await load(out)
+    expect(re.getPageCount()).toBe((await load(bytes)).getPageCount())
+    expect(listImages(re)).toHaveLength(1)
+  })
+})

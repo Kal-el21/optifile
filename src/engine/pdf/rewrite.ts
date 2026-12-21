@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFStream } from '@cantoo/pdf-lib'
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObject, PDFRawStream, PDFRef, PDFStream } from '@cantoo/pdf-lib'
 import { unzlibSync, zlibSync } from 'fflate'
 import decodeJpeg from '@jsquash/jpeg/decode.js'
 import encodeJpeg from '@jsquash/jpeg/encode.js'
@@ -197,6 +197,28 @@ export function stripPdfMetadata(doc: PDFDocument): void {
   for (const ref of orphans) doc.context.delete(ref)
 }
 
+// pdf-lib menulis semua objek di konteks, termasuk yang sudah tidak dirujuk siapa pun (sisa revisi,
+// isi /PieceInfo langsung). Di sini objek yang tak terjangkau dari trailer dibuang sebelum disimpan.
+// Stream /ObjStm dan /XRef bawaan file asli juga ikut terbuang; aman karena isinya sudah diurai ke konteks.
+export function dropUnreachable(doc: PDFDocument): void {
+  const ctx = doc.context
+  const seen = new Set<PDFRef>()
+  const stack: PDFObject[] = [ctx.trailerInfo.Root, ctx.trailerInfo.Info, ctx.trailerInfo.Encrypt].filter((o): o is PDFObject => !!o)
+  while (stack.length) {
+    const o = stack.pop()!
+    if (o instanceof PDFRef) {
+      if (seen.has(o)) continue
+      seen.add(o)
+      const t = ctx.lookup(o)
+      if (t) stack.push(t)
+    } else if (o instanceof PDFDict) for (const v of o.values()) stack.push(v)
+    else if (o instanceof PDFArray) for (const v of o.asArray()) stack.push(v)
+    else if (o instanceof PDFStream) stack.push(o.dict)
+  }
+  for (const [ref] of ctx.enumerateIndirectObjects()) if (!seen.has(ref)) ctx.delete(ref)
+}
+
 export function savePdf(doc: PDFDocument): Promise<Uint8Array> {
+  dropUnreachable(doc)
   return doc.save({ useObjectStreams: true })
 }
