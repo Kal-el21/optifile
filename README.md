@@ -23,6 +23,8 @@ Rancangan dan alasan di balik keputusan teknisnya ada di
 npm install
 npm run dev
 npm test
+npx playwright install chromium webkit   # sekali, untuk uji di browser
+npm run e2e
 ```
 
 ## Lisensi

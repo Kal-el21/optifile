@@ -6,6 +6,7 @@ import decodeWebp from '@jsquash/webp/decode.js'
 import encodeWebp from '@jsquash/webp/encode.js'
 import decodeAvif from '@jsquash/avif/decode.js'
 import encodeAvif from '@jsquash/avif/encode.js'
+import { MAX_DECODE_PIXELS } from '../config'
 import { sniff } from '../sniff'
 import { EngineError, type RawImage } from '../types'
 
@@ -17,6 +18,8 @@ export function* jpegSegments(jpeg: Uint8Array): Generator<{ marker: number; pos
   if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return
   let p = 2
   while (p + 4 <= jpeg.length && jpeg[p] === 0xff) {
+    // Byte isian 0xFF sebelum marker diperbolehkan standar JPEG
+    while (jpeg[p + 1] === 0xff && p + 5 <= jpeg.length) p++
     const marker = jpeg[p + 1]
     if (marker === 0xda || marker === 0xd9) break
     const end = p + 2 + ((jpeg[p + 2] << 8) | jpeg[p + 3])
@@ -47,6 +50,56 @@ function isFourComponentJpeg(jpeg: Uint8Array): boolean {
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return jpeg[start + 5] === 4
   }
   return false
+}
+
+// Ukuran gambar dari header saja (SOF JPEG, IHDR PNG, VP8/VP8L/VP8X WebP). null = format lain atau header tidak terbaca.
+export function readImageSize(b: Uint8Array): { width: number; height: number } | null {
+  const u16 = (at: number) => (b[at] << 8) | b[at + 1]
+  const le = (at: number, n: number) => b.subarray(at, at + n).reduceRight((v, x) => v * 256 + x, 0)
+  switch (sniff(b)) {
+    case 'jpeg':
+      for (const { marker, start, end } of jpegSegments(b)) {
+        if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+          return end <= b.length && end - start >= 5 ? { width: u16(start + 3), height: u16(start + 1) } : null
+        }
+      }
+      return null
+    case 'png':
+      return b.length >= 24 && textAt(b, 12, 'IHDR') ? { width: u16(16) * 65536 + u16(18), height: u16(20) * 65536 + u16(22) } : null
+    case 'webp':
+      if (b.length < 30) return null
+      if (textAt(b, 12, 'VP8 ')) return { width: le(26, 2) & 0x3fff, height: le(28, 2) & 0x3fff }
+      if (textAt(b, 12, 'VP8L')) {
+        const v = le(21, 4)
+        return { width: (v & 0x3fff) + 1, height: ((v >>> 14) & 0x3fff) + 1 }
+      }
+      if (textAt(b, 12, 'VP8X')) return { width: le(24, 3) + 1, height: le(27, 3) + 1 }
+      return null
+    default:
+      return null
+  }
+}
+
+// Browser tertentu menggambar file terpotong sebagian tanpa galat. Tanpa EOI (JPEG) / IEND (PNG) / panjang RIFF (WebP),
+// jalur browser dilewati dan jSquash yang memutuskan (biasanya 'corrupt').
+export function looksComplete(b: Uint8Array, kind: string): boolean {
+  if (kind === 'jpeg') {
+    let sos = 2
+    for (const { end } of jpegSegments(b)) sos = end
+    for (let i = b.length - 2; i > sos; i--) if (b[i] === 0xff && b[i + 1] === 0xd9) return true
+    return false
+  }
+  if (kind === 'png') {
+    for (let i = b.length - 8; i >= 8; i--) if (textAt(b, i, 'IEND')) return true
+    return false
+  }
+  // Ukuran RIFF (u32 LE di byte 4) + 8 = panjang file utuh
+  if (kind === 'webp') return b.length >= 8 && (b[4] | (b[5] << 8) | (b[6] << 16)) + b[7] * 2 ** 24 + 8 <= b.length
+  return true
+}
+
+function checkPixels(size: { width: number; height: number } | null) {
+  if (size && size.width * size.height > MAX_DECODE_PIXELS) throw new EngineError('unsupported', 'too-large')
 }
 
 function concat(parts: Uint8Array[]): Uint8Array {
@@ -208,29 +261,86 @@ function decodeHeic(bytes: Uint8Array): Promise<RawImage> {
   return result
 }
 
+// Decode lewat browser (di Worker): profil warna (mis. Display P3) dikonversi ke sRGB dan orientasi EXIF
+// diterapkan browser. null = tidak tersedia (Node, WebKit tanpa OffscreenCanvas), browser tidak dipercaya
+// (lihat browserTrusted), format ditolak browser (mis. AVIF di Safari lama), atau galat lain sesudah bitmap
+// jadi (mis. memori canvas); jSquash lalu dipakai sebagai cadangan. Hanya 'too-large' yang diteruskan.
+async function decodeInBrowser(bytes: Uint8Array, kind: string): Promise<RawImage | null> {
+  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return null
+  return (await browserTrusted()) ? drawInBrowser(bytes, kind) : null
+}
+
+async function drawInBrowser(bytes: Uint8Array, kind: string): Promise<RawImage | null> {
+  let bmp: ImageBitmap
+  try {
+    bmp = await createImageBitmap(new Blob([bytes as BlobPart], { type: `image/${kind}` }), { colorSpaceConversion: 'default', imageOrientation: 'from-image' })
+  } catch {
+    return null
+  }
+  let canvas: OffscreenCanvas | null = null
+  try {
+    checkPixels(bmp)
+    const { width, height } = bmp
+    canvas = new OffscreenCanvas(width, height)
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) return null
+    ctx.drawImage(bmp, 0, 0)
+    bmp.close() // lepas secepatnya: puncak memori jadi canvas + hasil baca (~2x RGBA)
+    return toRaw(ctx.getImageData(0, 0, width, height, { colorSpace: 'srgb' }))
+  } catch (e) {
+    if (e instanceof EngineError) throw e
+    return null
+  } finally {
+    bmp.close()
+    if (canvas) canvas.width = canvas.height = 0
+  }
+}
+
+export const sameRaw = (a: RawImage, b: RawImage) =>
+  a.width === b.width && a.height === b.height && a.data.length === b.data.length && a.data.every((v, i) => v === b.data[i])
+
+// Browser anti-fingerprinting (Tor, LibreWolf, Brave) diam-diam mengacak/memutihkan hasil getImageData.
+// Sekali per Worker: gambar 4x4 berwarna jelas harus kembali persis sama; kalau tidak, jalur browser dimatikan.
+let trusted: Promise<boolean> | null = null
+function browserTrusted(): Promise<boolean> {
+  return (trusted ??= (async () => {
+    const probe: RawImage = { data: new Uint8ClampedArray(64), width: 4, height: 4 }
+    for (let i = 0; i < 16; i++) probe.data.set([i * 16 + 3, 255 - i * 13, (i * 71) % 256, 255], i * 4)
+    const got = await drawInBrowser(await encodeImage(probe, 'png'), 'png').catch(() => null)
+    return !!got && sameRaw(got, probe)
+  })())
+}
+
 export async function decodeImage(bytes: Uint8Array): Promise<RawImage> {
   const kind = sniff(bytes)
   if (kind === null || kind === 'pdf') throw new EngineError('unsupported')
+  checkPixels(readImageSize(bytes))
   try {
-    switch (kind) {
-      case 'jpeg': {
-        if (isFourComponentJpeg(bytes)) throw new EngineError('unsupported', 'jpeg-cmyk')
-        // Opsi preserveOrientation jSquash justru memutar sendiri; dibiarkan mati, orientasi diterapkan di sini.
-        const img = toRaw(await decodeJpeg(ab(bytes)))
-        return applyOrientation(img, readExifOrientation(bytes))
-      }
-      case 'png': return toRaw(await decodePng(ab(bytes)))
-      case 'webp': return toRaw(await decodeWebp(ab(bytes)))
-      case 'avif': {
-        const img = await decodeAvif(ab(bytes))
-        if (!img) throw new Error('avif gagal dibaca')
-        return toRaw(img)
-      }
-      case 'heic': return await decodeHeic(bytes)
-    }
+    if (kind === 'jpeg' && isFourComponentJpeg(bytes)) throw new EngineError('unsupported', 'jpeg-cmyk')
+    const img = (kind !== 'heic' && looksComplete(bytes, kind) && (await decodeInBrowser(bytes, kind))) || (await decodeWithLibs(bytes, kind))
+    checkPixels(img) // HEIC dan AVIF: ukuran baru diketahui sesudah decode
+    return img
   } catch (e) {
     if (e instanceof EngineError) throw e
     throw new EngineError('corrupt', e instanceof Error ? e.message : undefined)
+  }
+}
+
+async function decodeWithLibs(bytes: Uint8Array, kind: 'jpeg' | 'png' | 'webp' | 'avif' | 'heic'): Promise<RawImage> {
+  switch (kind) {
+    case 'jpeg': {
+      // Opsi preserveOrientation jSquash justru memutar sendiri; dibiarkan mati, orientasi diterapkan di sini.
+      const img = toRaw(await decodeJpeg(ab(bytes)))
+      return applyOrientation(img, readExifOrientation(bytes))
+    }
+    case 'png': return toRaw(await decodePng(ab(bytes)))
+    case 'webp': return toRaw(await decodeWebp(ab(bytes)))
+    case 'avif': {
+      const img = await decodeAvif(ab(bytes))
+      if (!img) throw new Error('avif gagal dibaca')
+      return toRaw(img)
+    }
+    case 'heic': return await decodeHeic(bytes)
   }
 }
 

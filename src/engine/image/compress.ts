@@ -2,7 +2,7 @@ import { AUTO_JPEG_QUALITY, IMAGE_MIN_SHORT_SIDE_PX, MIN_JPEG_QUALITY, PREFERRED
 import { readCodes, sameCodes } from '../codes'
 import { EngineError, type Candidate, type CandidateKind, type RawImage } from '../types'
 import { sniff } from '../sniff'
-import { decodeImage, encodeImage, stripMetadata } from './codec'
+import { decodeImage, encodeImage, looksComplete, stripMetadata } from './codec'
 import { flattenAlpha, hasAlpha, looksLikePhonePhoto, resize, toBlackWhite, toGray, whitenBackground } from './ops'
 
 const MAX_Q = 90
@@ -102,6 +102,13 @@ async function tileBpp(img: RawImage, out: Out): Promise<number> {
   return (await encodeImage(stack, out, PREFERRED_JPEG_QUALITY)).length / (stack.width * stack.height)
 }
 
+// JPEG/WebP tanpa penanda akhir yang utuh bisa jadi terpotong (bagian bawah abu-abu) atau memang ditulis begitu
+// oleh kamera. Tetap diproses kalau decoder sanggup; catatan ini membuat tampilan meminta pengguna memeriksa gambarnya.
+const truncatedNote = (bytes: Uint8Array) => {
+  const k = sniff(bytes)
+  return (k === 'jpeg' || k === 'webp') && !looksComplete(bytes, k) ? ['maybe-truncated'] : []
+}
+
 export async function compressImage(
   bytes: Uint8Array,
   opts: { targetBytes: number; output?: Out },
@@ -110,7 +117,7 @@ export async function compressImage(
   if (!Number.isFinite(max) || max <= 0) throw new EngineError('unsupported', 'targetBytes tidak valid')
   const out = opts.output ?? 'jpeg'
   let img = await decodeImage(bytes)
-  const baseNotes: string[] = []
+  const baseNotes: string[] = truncatedNote(bytes)
   if (out === 'jpeg' && hasAlpha(img)) (img = flattenAlpha(img)), baseNotes.push('alpha-flattened')
   // 'not-smaller': hasil tetap encode ulang (metadata hilang), tapi tidak lebih kecil dari file asli.
   const make = (kind: CandidateKind, f: Found, forced = false): Candidate => ({
@@ -123,7 +130,7 @@ export async function compressImage(
   // Hanya kalau formatnya sama dengan format hasil (portal bisa mewajibkan JPG).
   const fits = bytes.length <= max
   const stripped = fits && sniff(bytes) === out ? stripMetadata(bytes) : null
-  if (stripped) return { original: bytes.length, candidates: [{ kind: 'auto', bytes: stripped, readable: true, forced: false, notes: [] }], smallestReadableBytes: null }
+  if (stripped) return { original: bytes.length, candidates: [{ kind: 'auto', bytes: stripped, readable: true, forced: false, notes: baseNotes }], smallestReadableBytes: null }
 
   // QR/barcode yang terbaca di asli harus tetap terbaca (spesifikasi "masih terbaca"). Dibaca sekali dari asli;
   // tanpa kode, pemeriksaan per kandidat dilewati.
@@ -201,7 +208,7 @@ export async function convertImage(
   quality = AUTO_JPEG_QUALITY,
 ): Promise<{ bytes: Uint8Array; notes: string[] }> {
   let img = await decodeImage(bytes)
-  const notes: string[] = []
+  const notes: string[] = truncatedNote(bytes)
   if (to === 'jpeg' && hasAlpha(img)) (img = flattenAlpha(img)), notes.push('alpha-flattened')
   return { bytes: await encodeImage(img, to, quality), notes }
 }

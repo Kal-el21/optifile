@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
+import decodeJpeg from '@jsquash/jpeg/decode.js'
 import { EngineError } from '../../../src/engine/types'
-import { decodeImage, encodeImage, readExifOrientation, stripMetadata } from '../../../src/engine/image/codec'
+import { decodeImage, encodeImage, looksComplete, sameRaw, readExifOrientation, readImageSize, stripMetadata } from '../../../src/engine/image/codec'
 import { cmykJpeg, jpegWithOrientation, makePhoto, makeQrImage } from '../../fixtures'
+
+// Decoder JPEG dibungkus mata-mata supaya tes bisa memastikan foto raksasa ditolak sebelum di-decode.
+vi.mock('@jsquash/jpeg/decode.js', async (orig) => {
+  const m: any = await orig()
+  return { ...m, default: vi.fn(m.default) }
+})
 
 const latin1 = (u: Uint8Array) => Buffer.from(u).toString('latin1')
 
@@ -223,5 +230,71 @@ describe('stripMetadata (tanpa encode ulang)', () => {
 
   it('format lain: null', async () => {
     expect(stripMetadata(await encodeImage(makePhoto(20, 20), 'webp', 80))).toBeNull()
+  })
+})
+
+describe('batas ukuran foto', () => {
+  // JPEG palsu: SOI + SOF0 (3 komponen) + EOI, cukup untuk header ukuran.
+  const fakeJpeg = (w: number, h: number) =>
+    Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xd9])
+
+  it('readImageSize membaca ukuran tanpa decode', async () => {
+    expect(readImageSize(await encodeImage(makePhoto(3000, 2000), 'jpeg', 80))).toEqual({ width: 3000, height: 2000 })
+    expect(readImageSize(await encodeImage(makePhoto(37, 11), 'png'))).toEqual({ width: 37, height: 11 })
+    expect(readImageSize(await encodeImage(makePhoto(37, 11), 'webp', 80))).toEqual({ width: 37, height: 11 })
+    expect(readImageSize(fakeJpeg(10000, 6000))).toEqual({ width: 10000, height: 6000 })
+    const rand = Uint8Array.from({ length: 256 }, (_, i) => (i * 73 + 41) & 255)
+    expect(readImageSize(rand)).toBeNull()
+    expect(readImageSize(Uint8Array.from([0xff, 0xd8, 0xff]))).toBeNull()
+  })
+
+  it('foto melebihi MAX_DECODE_PIXELS ditolak sebelum decode', async () => {
+    vi.mocked(decodeJpeg).mockClear()
+    const err = await decodeImage(fakeJpeg(10000, 6000)).catch((e) => e)
+    expect(err).toBeInstanceOf(EngineError)
+    expect(err).toMatchObject({ code: 'unsupported', message: 'too-large' })
+    expect(decodeJpeg).not.toHaveBeenCalled()
+  })
+})
+
+describe('pemeriksaan header', () => {
+  it('byte isian 0xFF sebelum marker dilewati', async () => {
+    const jpeg = await encodeImage(makePhoto(37, 11), 'jpeg', 80)
+    const filled = Uint8Array.from([0xff, 0xd8, 0xff, 0xff, 0xff, ...jpeg.subarray(2)])
+    expect(readImageSize(filled)).toEqual({ width: 37, height: 11 })
+  })
+
+  // Catatan: mozjpeg (jSquash) men-decode JPEG terpotong di tengah scan sebagian tanpa galat (perilaku lama),
+  // jadi untuk JPEG yang dites hanya pemeriksaan keutuhannya; PNG terpotong tetap 'corrupt'.
+  it('JPEG tanpa EOI dan PNG tanpa IEND dianggap tidak utuh, PNG terpotong tetap corrupt', async () => {
+    const jpeg = await encodeImage(makePhoto(64, 48), 'jpeg', 80)
+    const png = await encodeImage(makePhoto(64, 48), 'png')
+    expect(looksComplete(jpeg, 'jpeg')).toBe(true)
+    expect(looksComplete(png, 'png')).toBe(true)
+    const cutJpeg = jpeg.subarray(0, jpeg.length - 40)
+    const cutPng = png.subarray(0, png.length - 12) // IEND dibuang
+    expect(looksComplete(cutJpeg, 'jpeg')).toBe(false)
+    expect(looksComplete(cutPng, 'png')).toBe(false)
+    await expect(decodeImage(cutPng)).rejects.toMatchObject({ code: 'corrupt' })
+  })
+})
+
+describe('WebP terpotong dan pembanding piksel', () => {
+  // jSquash menolak WebP terpotong ('corrupt'), jadi catatan 'maybe-truncated' tidak sempat muncul untuk WebP dari jSquash.
+  it('WebP dipotong 70% -> tidak utuh, decode corrupt', async () => {
+    const webp = await encodeImage(makePhoto(200, 150), 'webp', 80)
+    expect(looksComplete(webp, 'webp')).toBe(true)
+    const cut = webp.subarray(0, Math.floor(webp.length * 0.7))
+    expect(looksComplete(cut, 'webp')).toBe(false)
+    await expect(decodeImage(cut)).rejects.toMatchObject({ code: 'corrupt' })
+  })
+
+  it('sameRaw: piksel sama persis -> true, satu nilai bergeser -> false', () => {
+    const a = makePhoto(4, 4)
+    expect(sameRaw(a, { ...a, data: a.data.slice() })).toBe(true)
+    const noisy = a.data.slice()
+    noisy[5] ^= 1
+    expect(sameRaw(a, { ...a, data: noisy })).toBe(false)
+    expect(sameRaw(a, { ...a, width: 2, height: 8 })).toBe(false)
   })
 })
