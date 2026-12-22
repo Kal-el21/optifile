@@ -19,6 +19,6 @@ export default defineConfig(({ mode }) => ({
   worker: { format: 'es' },
   // Halaman uji e2e hanya ikut di build mode 'e2e', tidak pernah di build produksi.
   build: mode === 'e2e'
-    ? { outDir: 'dist-e2e', rolldownOptions: { input: { index: 'index.html', harness: 'e2e/harness.html' } } }
+    ? { outDir: 'dist-e2e', rolldownOptions: { input: { index: 'index.html', harness: 'e2e/harness.html', gallery: 'e2e/gallery.html' } } }
     : {},
 }))

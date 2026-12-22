@@ -1,0 +1,139 @@
+/* Token dari DESIGN.md; nama variabel = nama token. Komponen hanya memakai variabel ini. */
+:root {
+  --ink: #10343a;
+  --paper: #f7f9fa;
+  --surface: #ffffff;
+  --line: #c9d3d6;
+  --track: #e3e8ea;
+  --limit: #e8b100;
+  --limit-edge: #10343a;
+  --ok: #1f7a4d;
+  --over: #b42318;
+  --muted: #3d5a60;
+  color-scheme: light;
+
+  --font: 'Atkinson Hyperlegible', Arial, sans-serif;
+  --rounded-stamp: 6px;
+  --rounded-gauge: 7px;
+  --rounded-field: 12px;
+  --rounded-card: 14px;
+  --rounded-dropzone: 18px;
+  --rounded-pill: 999px;
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 12px;
+  --spacing-lg: 16px;
+  --spacing-gutter: 22px;
+  --spacing-top: 28px;
+}
+
+[data-theme='dark'] {
+  --ink: #e6f0f1;
+  --paper: #0f2226;
+  --surface: #16302f;
+  --line: #2c4a4e;
+  --track: #23393c;
+  --limit: #f2c230;
+  --limit-edge: #0f2226;
+  --ok: #5cc28e;
+  --over: #ff8a7a;
+  --muted: #a9c3c6;
+  color-scheme: dark;
+}
+
+/* Tema 'system' (atau sebelum skrip jalan): ikuti pengaturan perangkat. Nilainya sama dengan blok di atas. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    --ink: #e6f0f1;
+    --paper: #0f2226;
+    --surface: #16302f;
+    --line: #2c4a4e;
+    --track: #23393c;
+    --limit: #f2c230;
+    --limit-edge: #0f2226;
+    --ok: #5cc28e;
+    --over: #ff8a7a;
+    --muted: #a9c3c6;
+    color-scheme: dark;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 16px/1.5 var(--font);
+  -webkit-text-size-adjust: 100%;
+  caret-color: var(--ink);
+  accent-color: var(--ink);
+}
+
+body {
+  margin: 0;
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* Garis fokus tinta 3px, jarak 2px. Radio tersembunyi menampilkan fokusnya di label pembungkus. */
+:focus-visible,
+label:has(> .vh:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Tersembunyi secara visual, tetap terbaca pembaca layar dan keyboard. */
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Satu kolom; di layar lebar tetap 480px di tengah. */
+.page {
+  max-width: 480px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: var(--spacing-top) var(--spacing-gutter);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+.field {
+  width: 100%;
+  min-height: 48px;
+  padding: 13px 14px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--muted);
+  border-radius: var(--rounded-field);
+  font: 400 16px/1.4 var(--font);
+}
+.field::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.field:focus-visible {
+  border: 2px solid var(--ink);
+  padding: 12.5px 13.5px;
+}
+.field[aria-invalid='true'] {
+  border-color: var(--over);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}

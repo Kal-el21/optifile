@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- CSP harus sama persis dengan index.html: komponen diuji di bawah aturan yang sama. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Optifile galeri komponen</title>
+  </head>
+  <body>
+    <main id="app" class="page"></main>
+    <script type="module" src="./gallery.ts"></script>
+  </body>
+</html>
