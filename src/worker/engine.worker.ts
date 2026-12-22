@@ -2,7 +2,7 @@
 import { compressImage, convertImage } from '../engine/image/compress'
 import { compressPdf } from '../engine/pdf/compress'
 import { inspectPdf } from '../engine/pdf/inspect'
-import { arrangePages, imagesToPdf, mergePdfs, pdfToImages, splitPages } from '../engine/pdf/tools'
+import { arrangePages, imagesToPdf, mergePdfs, pdfPageCount, pdfToImages, splitPages } from '../engine/pdf/tools'
 import { sniff } from '../engine/sniff'
 import { EngineError } from '../engine/types'
 import { zipFiles } from '../engine/zip'
@@ -23,6 +23,7 @@ function run(op: Request['op'], a: any[]): unknown {
     case 'pdfToImages': return pdfToImages(a[0], a[1])
     // JPEG per halaman untuk thumbnail dan pratinjau (satu halaman per giliran di dalam pdfToImages)
     case 'renderPages': return pdfToImages(a[0], { pages: a[1], format: 'jpeg', dpi: a[2] })
+    case 'pdfPageCount': return pdfPageCount(a[0])
     case 'zip': return zipFiles(a[0])
   }
 }

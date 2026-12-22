@@ -21,7 +21,8 @@ export function errorKey(code: EngineErrorCode | 'internal', message?: string): 
   if (code === 'unsupported' && (UNSUPPORTED_REASONS as readonly string[]).includes(message ?? '')) {
     return `error.unsupported.${message as (typeof UNSUPPORTED_REASONS)[number]}`
   }
-  return `error.${code}`
+  // Kode lain (mis. kode angka DOMException dari Worker) tidak punya pesan sendiri.
+  return (ERROR_CODES as readonly unknown[]).includes(code) ? `error.${code}` : 'error.internal'
 }
 
 export function noteKey(note: string): Key | null {

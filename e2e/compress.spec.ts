@@ -125,8 +125,11 @@ test('isian "abc" menampilkan galat di bawah isian', async ({ page }) => {
   await shrink(page, { name: 'foto.jpg', mimeType: 'image/jpeg', buffer: await photoJpeg(200, 150) }, { text: 'abc' })
   const field = page.locator('input.field')
   await expect(field).toHaveAttribute('aria-invalid', 'true')
-  const msg = page.locator(`#${await field.getAttribute('aria-describedby')}`)
+  await expect(field).toBeFocused()
+  await expect(page.getByRole('textbox', { name: 'Atau ketik sendiri, misalnya 300 KB' })).toBeVisible()
+  const msg = page.locator('#' + (await field.getAttribute('aria-describedby'))!.split(' ')[0])
   await expect(msg).toContainText('KB atau MB')
+  await expect(page.getByRole('alert')).toContainText('KB atau MB')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Batas ukuran di portal berapa?')
 })
 
@@ -170,4 +173,52 @@ test('tidak ada teks Indonesia di bahasa Inggris', async ({ page, browserName })
   await download
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('It fits')
   for (const word of ['Pilih', 'Unduh', 'batas portal']) await expect(main).not.toContainText(word)
+})
+
+test('kembali ke layar target tidak mengubah target isian sendiri', async ({ page }) => {
+  // Catat targetBytes yang benar-benar dikirim ke mesin, supaya tidak bergantung pada teks yang dibulatkan.
+  await page.addInitScript(() => {
+    const sent: number[] = ((window as any).__targets = [])
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (this: Worker, msg: any, ...rest: any[]) {
+      const t = msg?.args?.[1]?.targetBytes
+      if (typeof t === 'number') sent.push(t)
+      return (post as any).call(this, msg, ...rest)
+    }
+  })
+  await page.reload()
+  // 2,5 KB = 2560 B; teks yang dibulatkan ("3 KB") akan terbaca 3072 B.
+  await shrink(page, { name: 'foto.jpg', mimeType: 'image/jpeg', buffer: await photoJpeg(400, 300) }, { text: '2,5' })
+  const change = page.getByRole('button', { name: 'Ganti target' })
+  await expect(change.first()).toBeVisible({ timeout: 60_000 })
+  await change.first().click()
+  await expect(page.locator('input.field')).toHaveValue('2,5')
+  await page.locator('.bottom button.primary').click()
+  await expect(change.first()).toBeVisible({ timeout: 60_000 })
+  expect(await page.evaluate(() => (window as any).__targets)).toEqual([2560, 2560])
+})
+
+// Safari tidak memfokus tombol yang diklik, jadi fokus harus dikembalikan sendiri setelah pratinjau ditutup.
+async function previewReturnsFocus(page: Page) {
+  const open = page.getByRole('button', { name: 'Lihat lebih dekat' })
+  await open.click()
+  const dialog = page.locator('dialog[open]')
+  await expect(dialog.locator('img').first()).toBeVisible({ timeout: 30_000 })
+  await dialog.getByRole('button', { name: 'Tutup' }).click()
+  await expect(page.locator('dialog[open]')).toHaveCount(0)
+  await expect(open).toBeFocused()
+}
+
+test('fokus kembali ke tombol pembuka setelah pratinjau di layar Sudah muat ditutup', async ({ page }) => {
+  await shrink(page, { name: 'foto.jpg', mimeType: 'image/jpeg', buffer: await photoJpeg(400, 300) }, { chip: 3 })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sudah muat', { timeout: 60_000 })
+  await previewReturnsFocus(page)
+})
+
+test('fokus kembali ke tombol pembuka setelah pratinjau di layar pilih versi ditutup', async ({ page }) => {
+  await shrink(page, { name: 'foto.jpg', mimeType: 'image/jpeg', buffer: await photoJpeg(1600, 1200) }, { chip: 0 })
+  const cards = page.locator('.version')
+  await expect(cards.first()).toBeVisible({ timeout: 90_000 })
+  await cards.first().click()
+  await previewReturnsFocus(page)
 })

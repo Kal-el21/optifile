@@ -16,6 +16,9 @@
   const pdf = flow.files[0].kind === 'pdf'
   const name = resultName()
   let preview = $state(false)
+  // Safari tidak memfokus tombol yang diklik, jadi dialog tidak tahu ke mana fokus kembali: dikembalikan sendiri.
+  let opener: HTMLElement | null = null
+  const openPreview = (e: MouseEvent) => ((opener = e.currentTarget as HTMLElement), (preview = true))
   const fmt = (n: number) => formatBytes(n, lang.current)
 </script>
 
@@ -29,7 +32,7 @@
   </div>
   <ResultNotes notes={c.notes} skipped={r.skipped} />
   <div class="bottom">
-    <Button variant="ghost" onclick={() => (preview = true)}>{t('action.closer')}</Button>
+    <Button variant="ghost" onclick={openPreview}>{t('action.closer')}</Button>
     <Button variant="primary" onclick={downloadSelected}>{t('action.download', { name })}</Button>
     <Button variant="ghost" onclick={reset}>{t('done.another')}</Button>
   </div>
@@ -42,7 +45,7 @@
     {name}
     downloadLabel={t('action.download', { name })}
     ondownload={downloadSelected}
-    onclose={() => (preview = false)}
+    onclose={() => ((preview = false), opener?.focus())}
   />
 {/if}
 

@@ -5,7 +5,8 @@ import type { SkipReason } from '../engine/pdf/images'
 import { errorKey } from './i18n/codes'
 import { WARN_FILE_BYTES, WARN_FILE_BYTES_LOW_RAM, WARN_PDF_PAGES } from './config'
 
-export type Picked = { name: string; bytes: Uint8Array; kind: FileKind }
+// pageCount: jumlah halaman PDF (dibaca saat file dipilih), untuk peringatan PDF yang terlalu banyak halamannya.
+export type Picked = { name: string; bytes: Uint8Array; kind: FileKind; pageCount?: number }
 export type Screen =
   | 'home' | 'action' | 'target' | 'busy' | 'versions' | 'done' | 'batch'
   | 'images-to-pdf' | 'pdf-to-images' | 'merge' | 'arrange' | 'convert' | 'error' | 'confirm' | 'warn'
@@ -40,6 +41,9 @@ export const flow = $state<{
   busy: boolean
   // Target terakhir (byte); layar target memakainya lagi saat pengguna kembali.
   target: number | null
+  // Teks target yang diketik pengguna ('' = memakai chip). Dipakai lagi apa adanya, karena teks ukuran yang
+  // dibulatkan (mis. "1,5 MB") terbaca sebagai byte yang berbeda.
+  targetText: string
   result: CompressResult | null
   // Indeks di result.candidates; -1 = belum ada yang dipilih.
   selected: number
@@ -52,6 +56,7 @@ export const flow = $state<{
   errors: [],
   busy: false,
   target: null,
+  targetText: '',
   result: null,
   selected: -1,
   batch: [],
@@ -63,14 +68,14 @@ const SNIFF_BYTES = 4096
 
 async function check(f: File): Promise<Picked | { code: string; message?: string }> {
   try {
-    const bytes = new Uint8Array(await f.arrayBuffer())
-    // Salinan, karena call memindahkan buffer argumen ke Worker.
-    const kind = await call<FileKind | null>('sniff', bytes.slice(0, SNIFF_BYTES))
+    // Hanya byte awal yang dibaca dulu: file besar yang tidak didukung (mis. video) ditolak tanpa dimuat ke memori.
+    const kind = await call<FileKind | null>('sniff', new Uint8Array(await f.slice(0, SNIFF_BYTES).arrayBuffer()))
     if (!kind) return { code: 'unsupported' }
-    // Membuka PDF tanpa merender halaman apa pun: cara murah supaya PDF terkunci atau rusak ketahuan sekarang,
-    // bukan setelah pengguna memilih target.
-    if (kind === 'pdf') await call('renderPages', bytes.slice(), [], 0)
-    return { name: f.name, bytes, kind }
+    const bytes = new Uint8Array(await f.arrayBuffer())
+    // Membuka PDF tanpa merender halaman apa pun: PDF terkunci atau rusak ketahuan sekarang, bukan setelah pengguna
+    // memilih target. Salinan, karena call memindahkan buffer argumen ke Worker.
+    const pageCount = kind === 'pdf' ? await call<number>('pdfPageCount', bytes.slice()) : undefined
+    return { name: f.name, bytes, kind, pageCount }
   } catch (e) {
     const err = e as { code?: string; message?: string }
     return { code: err.code ?? 'internal', message: err.message }
@@ -140,7 +145,8 @@ let warned = false
 export function begin(targetBytes: number, skipWarning = false): void {
   flow.target = targetBytes
   if (skipWarning) warned = true
-  if (!warned && needsSizeWarning(flow.files)) return void (flow.screen = 'warn')
+  const pages = Math.max(0, ...flow.files.map((f) => f.pageCount ?? 0))
+  if (!warned && needsSizeWarning(flow.files, pages)) return void (flow.screen = 'warn')
   if (flow.files.length > 1) startBatch(targetBytes)
   else startCompress(targetBytes)
 }
@@ -315,6 +321,7 @@ export function reset() {
   flow.files = []
   flow.errors = []
   flow.target = null
+  flow.targetText = ''
   flow.result = null
   flow.selected = -1
   flow.screen = 'home'

@@ -69,6 +69,8 @@ export const id = {
   'batch.pick': 'Pilih versi sekali, diterapkan ke semua',
   'batch.pickHint': 'File yang sudah muat tanpa mengubah tampilan tetap seperti aslinya.',
   'batch.version': 'Versi {name}',
+  'batch.mark.lowQuality': 'kualitas rendah',
+  'batch.mark.textLost': 'teks tidak bisa disalin',
   'batch.fallback': 'Versi lain dipakai karena versi {kind} tidak ada untuk file ini.',
   'batch.waiting': 'Menunggu giliran',
   'batch.itemWorking': 'Sedang diperkecil…',

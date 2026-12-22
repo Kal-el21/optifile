@@ -23,6 +23,9 @@
   const sel = $derived(r.candidates[flow.selected])
   let thumbs = $state<Record<number, string>>({})
   let preview = $state(false)
+  // Safari tidak memfokus tombol yang diklik, jadi dialog tidak tahu ke mana fokus kembali: dikembalikan sendiri.
+  let opener: HTMLElement | null = null
+  const openPreview = (e: MouseEvent) => ((opener = e.currentTarget as HTMLElement), (preview = true))
   const fmt = (n: number) => formatBytes(n, lang.current)
 
   // Pratinjau kecil dari dokumen yang sebenarnya, satu per satu supaya mesin tidak dibebani bersamaan.
@@ -88,9 +91,9 @@
       <Button variant="primary" onclick={() => (flow.screen = 'target')}>{t('versions.changeTarget')}</Button>
     {:else if forcedOnly}
       <!-- Versi paksa tidak diunduh langsung: unduhannya ada di dalam pratinjau. -->
-      <Button variant="primary" disabled={!sel} onclick={() => (preview = true)}>{sel ? t('action.closer') : t('versions.pick')}</Button>
+      <Button variant="primary" disabled={!sel} onclick={openPreview}>{sel ? t('action.closer') : t('versions.pick')}</Button>
     {:else}
-      <Button variant="ghost" disabled={!sel} onclick={() => (preview = true)}>{t('action.closer')}</Button>
+      <Button variant="ghost" disabled={!sel} onclick={openPreview}>{t('action.closer')}</Button>
       <Button variant="primary" disabled={!sel} onclick={downloadSelected}>
         {sel ? t('versions.download', { kind: t(`kind.${sel.kind}`).toLowerCase() }) : t('versions.pick')}
       </Button>
@@ -105,7 +108,7 @@
     name={resultName()}
     downloadLabel={t('action.download', { name: resultName() })}
     ondownload={downloadSelected}
-    onclose={() => (preview = false)}
+    onclose={() => ((preview = false), opener?.focus())}
   />
 {/if}
 

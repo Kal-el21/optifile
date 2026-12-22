@@ -3,7 +3,7 @@
 
   let { variant, onclick, disabled = false, children }: {
     variant: 'primary' | 'ghost'
-    onclick: () => void
+    onclick: (e: MouseEvent) => void
     disabled?: boolean
     children: Snippet
   } = $props()

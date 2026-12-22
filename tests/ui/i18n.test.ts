@@ -43,3 +43,10 @@ it('setiap alasan EngineError(\'unsupported\', ...) di mesin terdaftar', () => {
   expect(reasons.length).toBeGreaterThan(0)
   for (const r of reasons) if (!debug.has(r)) expect(UNSUPPORTED_REASONS, r).toContain(r)
 })
+
+it('kode galat di luar daftar (mis. kode angka DOMException) memakai pesan galat umum', () => {
+  expect(errorKey(0 as never)).toBe('error.internal')
+  expect(errorKey(25 as never, 'DataCloneError')).toBe('error.internal')
+  expect(errorKey('AbortError' as never)).toBe('error.internal')
+  expect(errorKey(undefined as never)).toBe('error.internal')
+})

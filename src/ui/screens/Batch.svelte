@@ -5,8 +5,9 @@
   import Chips from '../components/Chips.svelte'
   import Note from '../components/Note.svelte'
   import Preview from '../components/Preview.svelte'
+  import ResultNotes from '../components/ResultNotes.svelte'
   import Stamp from '../components/Stamp.svelte'
-  import type { CandidateKind } from '../../engine/types'
+  import type { Candidate, CandidateKind } from '../../engine/types'
   import { downloadItem, downloadZip, nameOf } from '../download'
   import { formatBytes } from '../format'
   import { lang, t, type Key } from '../i18n/index.svelte'
@@ -22,6 +23,14 @@
   const done = $derived(flow.batch.filter((it) => it.status === 'done'))
   const ready = $derived(!running && done.length > 0 && done.every((it) => it.chosen !== undefined))
   const size = (it: BatchItem) => it.result!.candidates[it.chosen!].bytes.length
+  // Tanda di pilihan versi, sama dengan peringatan di kartu versi layar satu file.
+  const marks = (cs: Candidate[]) => [
+    ...(cs.some((c) => c.notes.includes('below-preferred-quality')) ? [t('batch.mark.lowQuality')] : []),
+    ...(cs.some((c) => c.kind === 'rasterized' || c.notes.includes('text-lost')) ? [t('batch.mark.textLost')] : []),
+  ]
+  // Chip berlaku untuk semua file: ditandai kalau versi jenis itu di salah satu file kena tanda.
+  const kindMarks = (k: CandidateKind) =>
+    marks(flow.batch.flatMap((it) => (needsChoice(it) ? it.result!.candidates.filter((c) => c.kind === k) : [])))
   let zipFailed = $state(false)
   // Indeks file yang sedang dilihat di pratinjau; -1 = tidak ada.
   let previewing = $state(-1)
@@ -69,7 +78,10 @@
         name="kind"
         legend={t('batch.pick')}
         value={flow.batchKind ?? ''}
-        options={kinds.map((k) => ({ value: k, label: t(`kind.${k}`) }))}
+        options={kinds.map((k) => {
+          const m = kindMarks(k)
+          return { value: k, label: m.length ? `${t(`kind.${k}`)} (${m.join(', ')})` : t(`kind.${k}`) }
+        })}
         onchange={(v) => applyKindToAll(v as CandidateKind)}
       />
     </div>
@@ -93,7 +105,7 @@
           >
             {#if it.chosen === undefined}<option value="" disabled>{t('versions.pick')}</option>{/if}
             {#each versionList(it.result!.candidates).map((j) => [j, it.result!.candidates[j]] as const) as [j, c] (j)}
-              <option value={String(j)}>{t(`kind.${c.kind}`)} · {fmt(c.bytes.length)}</option>
+              <option value={String(j)}>{[t(`kind.${c.kind}`), fmt(c.bytes.length), ...marks([c])].join(' · ')}</option>
             {/each}
           </select>
           {#if it.fallback && flow.batchKind}
@@ -101,6 +113,9 @@
           {/if}
         {:else}
           <small>{t('kind.auto')}, {t('kind.auto.hint')}</small>
+        {/if}
+        {#if it.status === 'done' && it.chosen !== undefined}
+          <ResultNotes notes={it.result!.candidates[it.chosen].notes} skipped={it.result!.skipped} />
         {/if}
         {#if it.status === 'done'}
           <div class="links">

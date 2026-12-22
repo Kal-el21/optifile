@@ -26,8 +26,10 @@ export function setLang(l: Lang) {
   } catch {}
 }
 
-// "{nama}" di teks diganti nilai dari vars.
+// "{nama}" di teks diganti nilai dari vars. Kunci yang tidak ada (mis. kunci galat yang dirakit dari kode) memakai
+// pesan galat umum supaya layar tidak kosong.
 export function t(key: Key, vars?: Record<string, string | number>): string {
-  const s = dicts[lang.current][key]
+  const d = dicts[lang.current]
+  const s = d[key] ?? d['error.internal']
   return vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s
 }

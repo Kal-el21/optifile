@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { unzipSync } from 'fflate'
 import { expect, test, type Page } from '@playwright/test'
-import { photoJpeg } from './fixtures'
+import { alphaPng, photoJpeg } from './fixtures'
 import { decodeImage } from '../src/engine/image/codec'
 import { WARN_FILE_BYTES } from '../src/ui/config'
 
@@ -134,4 +134,12 @@ test('fokus pindah ke judul hasil setelah semua file selesai', async ({ page }) 
   const h1 = page.getByRole('heading', { level: 1 })
   await expect(h1).toContainText('2 dari 2 file', { timeout: 60_000 })
   await expect(h1).toBeFocused()
+})
+
+test('catatan versi yang dipakai tiap file tampil di daftar', async ({ page }) => {
+  const png = async (name: string) => ({ name, mimeType: 'image/png', buffer: Buffer.from(await alphaPng(300, 200)) })
+  await shrink(page, [await png('logo.png'), jpg('a.jpg', await photoJpeg(400, 300))], 3)
+  await expect(page.getByRole('button', { name: 'Unduh semua (ZIP)' })).toBeEnabled({ timeout: 60_000 })
+  await expect(page.locator('.item', { hasText: 'logo.png' })).toContainText('latar putih')
+  await expect(page.locator('.item', { hasText: 'a.jpg' })).not.toContainText('latar putih')
 })

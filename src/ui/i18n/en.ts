@@ -71,6 +71,8 @@ export const en: Record<keyof typeof id, string> = {
   'batch.pick': 'Choose a version once, it applies to all',
   'batch.pickHint': 'Files that already fit without changing how they look stay as they are.',
   'batch.version': 'Version of {name}',
+  'batch.mark.lowQuality': 'low quality',
+  'batch.mark.textLost': 'text can no longer be copied',
   'batch.fallback': 'Another version is used because this file has no {kind} version.',
   'batch.waiting': 'Waiting',
   'batch.itemWorking': 'Shrinking…',

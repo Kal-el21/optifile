@@ -275,6 +275,16 @@ export async function imagesToPdf(images: Uint8Array[], opts: { paper: Paper; ma
   return finish(doc, null, images.length)
 }
 
+// Jumlah halaman saja, tanpa merender apa pun. PDF terkunci atau rusak tetap ditolak di sini (lewat loadPdfjs).
+export async function pdfPageCount(bytes: Uint8Array): Promise<number> {
+  const pdf = await loadPdfjs(bytes)
+  try {
+    return pdf.numPages
+  } finally {
+    await pdf.loadingTask.destroy()
+  }
+}
+
 export async function pdfToImages(
   bytes: Uint8Array,
   opts: { pages?: number[]; format: 'jpeg' | 'png'; dpi?: number },

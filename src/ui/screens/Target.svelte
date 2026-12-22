@@ -12,18 +12,22 @@
   const many = flow.files.length > 1
   const total = flow.files.reduce((n, f) => n + f.bytes.length, 0)
   const presets = TARGET_PRESETS_KB.map((kb) => kb * KB)
-  // Kembali dari layar lain: target sebelumnya dipakai lagi (sebagai chip kalau cocok, kalau tidak di isian).
+  // Kembali dari layar lain: chip atau teks isian yang tadi dipakai dipulihkan apa adanya.
   const last = flow.target
   let chip = $state(last !== null && presets.includes(last) ? last : presets[0])
-  let custom = $state(last !== null && !presets.includes(last) ? formatBytes(last, lang.current) : '')
+  let custom = $state(flow.targetText)
   let invalid = $state(false)
+  let field: HTMLInputElement
 
   // Isian yang diisi menggantikan chip; isian yang dikosongkan kembali ke chip.
   const target = $derived(custom.trim() ? parseTarget(custom) : chip)
 
   function submit() {
     invalid = target === null
-    if (target !== null) begin(target)
+    // Fokus ke isian supaya pengguna langsung bisa memperbaikinya; pesannya dibacakan lewat role="alert".
+    if (target === null) return field.focus()
+    flow.targetText = custom.trim() ? custom : ''
+    begin(target)
   }
 </script>
 
@@ -51,26 +55,32 @@
     }}
   />
   <div>
+    <!-- Label terlihat, bukan placeholder: placeholder hilang begitu pengguna mulai mengetik. -->
+    <label class="label" for="target-custom">{t('target.custom')}</label>
     <input
+      id="target-custom"
       class="field"
       autocomplete="off"
-      aria-label={t('target.custom')}
-      placeholder={t('target.custom')}
       aria-invalid={invalid}
-      aria-describedby={invalid ? 'target-error' : undefined}
+      aria-describedby={invalid ? 'target-error target-hint' : 'target-hint'}
+      bind:this={field}
       bind:value={custom}
       oninput={() => (invalid = false)}
       onkeydown={(e) => e.key === 'Enter' && submit()}
     />
-    {#if invalid}<p id="target-error" class="error">{t('target.invalid')}</p>{/if}
+    {#if invalid}<p id="target-error" class="error" role="alert">{t('target.invalid')}</p>{/if}
   </div>
-  <p class="hint">{t('target.hint')}</p>
+  <p id="target-hint" class="hint">{t('target.hint')}</p>
   <div class="bottom">
     <Button variant="primary" onclick={submit}>{t('target.submit')}</Button>
   </div>
 </main>
 
 <style>
+  .label {
+    display: block;
+    margin-bottom: var(--spacing-xs);
+  }
   .error {
     margin-top: var(--spacing-xs);
     color: var(--over);
