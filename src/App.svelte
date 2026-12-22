@@ -29,6 +29,7 @@
     flow.screen
     flow.outputs.length
     flow.busy
+    flow.signed.length
     if (first) return void (first = false)
     tick().then(() => document.querySelector<HTMLElement>('h1')?.focus())
   })

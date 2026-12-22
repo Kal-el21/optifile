@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { unzipSync } from 'fflate'
 import { PDFDocument } from '@cantoo/pdf-lib'
 import { expect, test, type Page } from '@playwright/test'
-import { alphaPng, photoJpeg } from './fixtures'
+import { alphaPng, makeSignedPdf, photoJpeg } from './fixtures'
 import { makeTextPages } from '../tests/fixtures'
 import { pageContent } from '../src/engine/pdf/content'
 
@@ -167,4 +167,38 @@ test('geser dengan mouse lalu lepas di luar daftar tidak meninggalkan item tersa
   // Gerakan berikutnya tanpa menekan tidak memindahkan apa pun
   await page.mouse.move(grip.x + 20, grip.y + 20, { steps: 5 })
   await expect(rows.nth(2)).toContainText('a.jpg')
+})
+
+test('dua foto KTP jadi PDF lalu diperkecil ke 200 KB tanpa memilih file lagi', async ({ page, browserName }) => {
+  needsRender(browserName)
+  await open(page, [jpg('KTP-depan.jpg', await photoJpeg(1200, 1600)), jpg('KTP-belakang.jpg', await photoJpeg(1200, 1600))], 'Jadikan PDF')
+  await page.locator('.bottom').getByRole('button', { name: 'Jadikan PDF' }).click()
+  await page.getByRole('button', { name: 'Lanjut: perkecil ukuran' }).click({ timeout: 60_000 })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Batas ukuran di portal berapa?')
+  await expect(page.locator('.file b')).toHaveText('KTP-depan-kecil.pdf')
+  await page.getByRole('radio', { name: '200 KB' }).check({ force: true })
+  await page.locator('.bottom button.primary').click()
+  const cards = page.locator('.version')
+  await expect(cards.first()).toBeVisible({ timeout: 90_000 })
+  await cards.first().click()
+  const out = await download(page, /^Unduh versi/)
+  expect(out.name).toBe('KTP-depan-kecil.pdf')
+  expect(out.bytes.length).toBeLessThanOrEqual(204800)
+  expect((await PDFDocument.load(out.bytes)).getPageCount()).toBe(2)
+})
+
+test('gabung dengan PDF bertanda tangan meminta konfirmasi dan menyebut nama filenya', async ({ page }) => {
+  await open(page, [pdf('kontrak.pdf', await makeSignedPdf()), pdf('lampiran.pdf', await makeTextPages(1, 'Lampiran'))], 'Gabung jadi satu PDF')
+  await page.locator('.bottom').getByRole('button', { name: 'Gabung jadi satu PDF' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tanda tangan elektroniknya bisa tidak sah lagi', { timeout: 30_000 })
+  const main = page.getByRole('main')
+  await expect(main).toContainText('kontrak.pdf')
+  await expect(main).not.toContainText('lampiran.pdf')
+  // Batal adalah pilihan aman: kembali ke pengaturan gabung tanpa memproses
+  await page.getByRole('button', { name: 'Batal' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Atur urutan, lalu gabungkan')
+  await page.locator('.bottom').getByRole('button', { name: 'Gabung jadi satu PDF' }).click()
+  await page.getByRole('button', { name: 'Tetap lanjutkan' }).click()
+  const out = await download(page, 'Unduh kontrak-kecil.pdf')
+  expect((await PDFDocument.load(out.bytes)).getPageCount()).toBe(2)
 })

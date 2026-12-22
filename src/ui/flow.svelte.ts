@@ -59,6 +59,8 @@ export const flow = $state<{
   outputs: Output[]
   // Pesan galat alat lain (kunci kamus); null = tidak ada.
   toolError: Key | null
+  // Nama PDF bertanda tangan / PDF/A yang akan ditulis ulang alat lain; tidak kosong = layar alat menampilkan konfirmasi.
+  signed: string[]
 }>({
   screen: 'home',
   files: [],
@@ -72,6 +74,7 @@ export const flow = $state<{
   batchKind: null,
   outputs: [],
   toolError: null,
+  signed: [],
 })
 
 // sniff hanya membaca byte awal (kotak ftyp HEIC/AVIF jauh di bawah ini), jadi tidak perlu menyalin seluruh file.
@@ -142,6 +145,7 @@ export function choose(action: Action) {
   flow.errors = []
   flow.outputs = []
   flow.toolError = null
+  flow.signed = []
   if (action === 'compress') return void (flow.screen = 'target')
   if (!warned && needsSizeWarning(flow.files, maxPages())) {
     afterWarning = action
@@ -355,19 +359,78 @@ export function addFileError(list: FlowError[], e: unknown, name: string): void 
   else list.push({ code, message: err.message, files: [name] })
 }
 
+// Hasil satu PDF dari alat lain dipakai sebagai file baru untuk alat berikutnya, tanpa diunduh dulu. Namanya nama hasil
+// (mis. KTP-depan-kecil.pdf); outputName tidak menambah akhiran lagi, jadi unduhan akhirnya tetap KTP-depan-kecil.pdf.
+// Peringatan file besar ditanyakan lagi karena filenya berbeda.
+export async function continueWith(action: Action): Promise<void> {
+  const o = flow.outputs[0]
+  if (!o || flow.busy) return
+  const mine = ++generation
+  flow.busy = true
+  // Dibaca lewat jalur yang sama dengan file pilihan pengguna (jenis file dan jumlah halaman).
+  const r = await check(new File([o.bytes as BlobPart], o.name))
+  if (mine !== generation) return
+  flow.busy = false
+  revokeUrls()
+  warned = false
+  flow.result = null
+  flow.selected = -1
+  flow.batch = []
+  flow.target = null
+  flow.targetText = ''
+  if (!('bytes' in r)) {
+    flow.errors = [{ ...r, files: [o.name] }]
+    flow.screen = 'error'
+    return
+  }
+  flow.files = [r]
+  choose(action)
+}
+
+// Tombol "Tetap lanjutkan" di konfirmasi tanda tangan alat lain; null = tidak ada yang menunggu.
+let afterSigned: (() => void) | null = null
+
+export function confirmToolSigned(): void {
+  const go = afterSigned
+  afterSigned = null
+  flow.signed = []
+  go?.()
+}
+
+export function cancelToolSigned(): void {
+  afterSigned = null
+  flow.signed = []
+}
+
 // Menjalankan satu alat lain. Pekerjaan yang dibatalkan atau digantikan (reset, pekerjaan baru) tidak menulis hasil.
 // rewritesPdf: alat yang menulis ulang PDF (gabung, atur halaman); penolakannya memakai pesan umum alat.
 // failed: tempat work mencatat file yang gagal tanpa menghentikan file lain; ditulis ke flow.errors di akhir,
 // juga kalau work akhirnya gagal.
 // Batal (cancel) membuat call di dalam work ditolak AbortError; layar kembali ke pengaturan tanpa pesan.
-export async function runTool(work: (failed: FlowError[]) => Promise<Output[]>, rewritesPdf = false): Promise<void> {
+// signedCheck: PDF yang diperiksa dulu. Kalau ada yang bertanda tangan atau PDF/A, work baru dijalankan setelah pengguna
+// memilih lanjut di layar konfirmasi.
+export async function runTool(work: (failed: FlowError[]) => Promise<Output[]>, rewritesPdf = false, signedCheck: Picked[] = []): Promise<void> {
   const mine = ++generation
   const failed: FlowError[] = []
   flow.outputs = []
   flow.errors = []
   flow.toolError = null
+  flow.signed = []
+  afterSigned = null
   flow.busy = true
   try {
+    const signed: string[] = []
+    for (const f of signedCheck) {
+      // Salinan: call memindahkan buffer ke Worker.
+      const info = await call<PdfInfo>('inspectPdf', f.bytes.slice())
+      if (mine !== generation) return
+      if (info.signed || info.pdfa) signed.push(f.name)
+    }
+    if (signed.length) {
+      afterSigned = () => runTool(work, rewritesPdf)
+      flow.signed = signed
+      return
+    }
     const out = await work(failed)
     if (mine === generation) flow.outputs = out
   } catch (e) {
@@ -397,5 +460,7 @@ export function reset() {
   flow.selected = -1
   flow.outputs = []
   flow.toolError = null
+  flow.signed = []
+  afterSigned = null
   flow.screen = 'home'
 }

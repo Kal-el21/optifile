@@ -4,11 +4,12 @@
   import Note from '../components/Note.svelte'
   import Reorder from '../components/Reorder.svelte'
   import ToolDone from '../components/ToolDone.svelte'
+  import Confirm from './Confirm.svelte'
   import { outputName } from '../../engine/zip'
   import { call, cancel } from '../engine-client'
   import { formatBytes } from '../format'
   import { lang, t } from '../i18n/index.svelte'
-  import { flow, reset, runTool } from '../flow.svelte'
+  import { cancelToolSigned, confirmToolSigned, flow, reset, runTool } from '../flow.svelte'
 
   const files = flow.files
   const total = files.reduce((n, f) => n + f.bytes.length, 0)
@@ -21,11 +22,13 @@
       name: outputName(list[0].name, 'pdf'),
       pages: list.reduce((n, f) => n + (f.pageCount ?? 0), 0),
       bytes: await call<Uint8Array>('mergePdfs', list.map((f) => f.bytes.slice())),
-    }], true)
+    }], true, list)
   }
 </script>
 
-{#if flow.outputs.length}
+{#if flow.signed.length}
+  <Confirm names={flow.signed} text={t('confirm.toolText')} ongo={confirmToolSigned} oncancel={cancelToolSigned} />
+{:else if flow.outputs.length}
   <ToolDone zipName={outputName(files[order[0]].name, 'zip')} />
 {:else}
   <main class="page">

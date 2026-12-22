@@ -3,7 +3,7 @@
   import { downloadBytes } from '../download'
   import { formatBytes } from '../format'
   import { lang, t } from '../i18n/index.svelte'
-  import { flow, reset } from '../flow.svelte'
+  import { continueWith, flow, reset } from '../flow.svelte'
   import Button from './Button.svelte'
   import FileErrors from './FileErrors.svelte'
   import Note from './Note.svelte'
@@ -59,6 +59,10 @@
       <Button variant="ghost" onclick={(e) => ((opener = e.currentTarget as HTMLElement), (preview = true))}>{t('action.closer')}</Button>
     {/if}
     <Button variant="primary" onclick={download}>{t('action.download', { name })}</Button>
+    <!-- Satu PDF (gambar jadi PDF, gabung, atur) bisa langsung diperkecil tanpa diunduh dan dipilih lagi -->
+    {#if one && ext(one.name) === 'pdf'}
+      <Button variant="ghost" disabled={flow.busy} onclick={() => continueWith('compress')}>{t('tool.continueCompress')}</Button>
+    {/if}
     <Button variant="ghost" onclick={() => ((flow.outputs = []), (flow.errors = []))}>{t('tool.again')}</Button>
     <Button variant="ghost" onclick={reset}>{t('error.again')}</Button>
   </div>

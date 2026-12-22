@@ -5,11 +5,12 @@
   import Note from '../components/Note.svelte'
   import Reorder from '../components/Reorder.svelte'
   import ToolDone from '../components/ToolDone.svelte'
+  import Confirm from './Confirm.svelte'
   import { outputName } from '../../engine/zip'
   import { call, cancel } from '../engine-client'
   import { formatBytes } from '../format'
   import { lang, t } from '../i18n/index.svelte'
-  import { flow, reset, runTool, type Output } from '../flow.svelte'
+  import { cancelToolSigned, confirmToolSigned, flow, reset, runTool, type Output } from '../flow.svelte'
   import { arrangeOps, pageName, type PageState } from '../tools'
   import { pageThumbs } from '../thumbs'
 
@@ -29,7 +30,7 @@
   // Satu PDF dari halaman yang tersisa (atau hanya yang dipilih).
   function save(onlySelected: boolean) {
     const ops = arrangeOps(pages, onlySelected)
-    runTool(async () => [{ name: outputName(f.name, 'pdf'), pages: ops.order.length, bytes: await call<Uint8Array>('arrangePages', f.bytes.slice(), ops) }], true)
+    runTool(async () => [{ name: outputName(f.name, 'pdf'), pages: ops.order.length, bytes: await call<Uint8Array>('arrangePages', f.bytes.slice(), ops) }], true, [f])
   }
 
   // Pisah per halaman. Kalau susunan diubah (hapus, putar, urutan), susunan itu diterapkan dulu.
@@ -41,7 +42,7 @@
       const src = same ? f.bytes.slice() : await call<Uint8Array>('arrangePages', f.bytes.slice(), ops)
       const parts = await call<Uint8Array[]>('splitPages', src)
       return parts.map((bytes, k): Output => ({ name: pageName(f.name, k + 1, 'pdf'), bytes, pages: 1 }))
-    }, true)
+    }, true, [f])
   }
 </script>
 
@@ -62,7 +63,9 @@
   </div>
 {/snippet}
 
-{#if flow.outputs.length}
+{#if flow.signed.length}
+  <Confirm names={flow.signed} text={t('confirm.toolText')} ongo={confirmToolSigned} oncancel={cancelToolSigned} />
+{:else if flow.outputs.length}
   <ToolDone zipName={outputName(f.name, 'zip')} />
 {:else}
   <main class="page">
