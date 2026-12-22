@@ -213,10 +213,11 @@ export async function makeTextPdf(opts: { withPhoto?: boolean } = {}): Promise<U
   return doc.save()
 }
 
-export async function makeScanPdf(opts: { pages: number; ocr?: boolean; qr?: string }): Promise<Uint8Array> {
+// px: ukuran gambar scan (bawaan 600x800, ~72 dpi di halaman); lebih besar = file lebih berat.
+export async function makeScanPdf(opts: { pages: number; ocr?: boolean; qr?: string; px?: [number, number] }): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
   const font = await doc.embedFont(StandardFonts.Helvetica)
-  const photo = makePhoto(600, 800)
+  const photo = makePhoto(...(opts.px ?? [600, 800]))
   if (opts.qr) {
     const qr = makeQrImage(opts.qr, 200)
     for (let y = 0; y < qr.height; y++) {

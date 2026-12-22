@@ -1,6 +1,6 @@
 import { AUTO_JPEG_QUALITY, IMAGE_MIN_SHORT_SIDE_PX, MIN_JPEG_QUALITY, PREFERRED_JPEG_QUALITY } from '../config'
 import { readCodes, sameCodes } from '../codes'
-import { EngineError, type Candidate, type CandidateKind, type RawImage } from '../types'
+import { EngineError, type Candidate, type CandidateKind, type Note, type RawImage } from '../types'
 import { sniff } from '../sniff'
 import { decodeImage, encodeImage, looksComplete, stripMetadata } from './codec'
 import { flattenAlpha, hasAlpha, looksLikePhonePhoto, resize, toBlackWhite, toGray, whitenBackground } from './ops'
@@ -104,7 +104,7 @@ async function tileBpp(img: RawImage, out: Out): Promise<number> {
 
 // JPEG/WebP tanpa penanda akhir yang utuh bisa jadi terpotong (bagian bawah abu-abu) atau memang ditulis begitu
 // oleh kamera. Tetap diproses kalau decoder sanggup; catatan ini membuat tampilan meminta pengguna memeriksa gambarnya.
-const truncatedNote = (bytes: Uint8Array) => {
+const truncatedNote = (bytes: Uint8Array): Note[] => {
   const k = sniff(bytes)
   return (k === 'jpeg' || k === 'webp') && !looksComplete(bytes, k) ? ['maybe-truncated'] : []
 }
@@ -117,13 +117,14 @@ export async function compressImage(
   if (!Number.isFinite(max) || max <= 0) throw new EngineError('unsupported', 'targetBytes tidak valid')
   const out = opts.output ?? 'jpeg'
   let img = await decodeImage(bytes)
-  const baseNotes: string[] = truncatedNote(bytes)
+  const baseNotes: Note[] = truncatedNote(bytes)
   if (out === 'jpeg' && hasAlpha(img)) (img = flattenAlpha(img)), baseNotes.push('alpha-flattened')
   // 'not-smaller': hasil tetap encode ulang (metadata hilang), tapi tidak lebih kecil dari file asli.
   const make = (kind: CandidateKind, f: Found, forced = false): Candidate => ({
     kind, bytes: f.bytes, readable: f.fit && !forced, forced,
-    notes: [...baseNotes, ...(f.bytes.length >= bytes.length ? ['not-smaller'] : []), ...(f.scale !== 1 ? ['resized'] : []), ...(f.quality !== null ? [`q:${f.quality}`] : []),
-      ...(f.quality !== null && f.quality < PREFERRED_JPEG_QUALITY ? ['below-preferred-quality'] : [])],
+    notes: [...baseNotes, ...(f.bytes.length >= bytes.length ? ['not-smaller' as const] : []), ...(f.scale !== 1 ? ['resized' as const] : []),
+      ...(f.quality !== null ? [`q:${f.quality}` as const] : []),
+      ...(f.quality !== null && f.quality < PREFERRED_JPEG_QUALITY ? ['below-preferred-quality' as const] : [])],
   })
 
   // Asli sudah muat: cukup buang metadatanya tanpa encode ulang (piksel sama, kode tetap terbaca).
@@ -206,9 +207,9 @@ export async function convertImage(
   bytes: Uint8Array,
   to: 'jpeg' | 'png' | 'webp' | 'avif',
   quality = AUTO_JPEG_QUALITY,
-): Promise<{ bytes: Uint8Array; notes: string[] }> {
+): Promise<{ bytes: Uint8Array; notes: Note[] }> {
   let img = await decodeImage(bytes)
-  const notes: string[] = truncatedNote(bytes)
+  const notes: Note[] = truncatedNote(bytes)
   if (to === 'jpeg' && hasAlpha(img)) (img = flattenAlpha(img)), notes.push('alpha-flattened')
   return { bytes: await encodeImage(img, to, quality), notes }
 }

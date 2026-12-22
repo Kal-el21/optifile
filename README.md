@@ -12,7 +12,8 @@ Aplikasi web untuk memperkecil dan mengonversi dokumen (PDF, gambar) langsung di
 
 Dalam pengembangan. Mesin pemrosesan (memperkecil PDF dan gambar, mengubah
 format, gabung, atur, dan pisah PDF) sudah ada dan teruji otomatis. Tampilan
-belum dibuat.
+untuk memperkecil file, satu atau banyak sekaligus, sudah bisa dipakai. Alat
+lainnya, mode offline, dan halaman privasi menyusul.
 
 Rancangan dan alasan di balik keputusan teknisnya ada di
 [docs/rancangan](docs/rancangan/2026-12-20-v1-design.md).
@@ -21,10 +22,11 @@ Rancangan dan alasan di balik keputusan teknisnya ada di
 
 ```
 npm install
-npm run dev
-npm test
+npm run dev          # buka alamat yang tampil di terminal
+npm test             # tes mesin dan logika tampilan
+npm run check        # pemeriksaan tipe
 npx playwright install chromium webkit   # sekali, untuk uji di browser
-npm run e2e
+npm run e2e          # uji di Chromium dan WebKit
 ```
 
 ## Lisensi

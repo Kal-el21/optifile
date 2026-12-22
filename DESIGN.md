@@ -84,7 +84,7 @@ components:
     backgroundColor: "transparent"
     textColor: "{colors.ink}"
     rounded: "{rounded.field}"
-    padding: "10px 16px"
+    padding: "10px"
     height: "48px"
   chip-selected:
     backgroundColor: "{colors.ink}"

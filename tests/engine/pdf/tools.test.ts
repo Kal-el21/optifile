@@ -3,7 +3,7 @@ import { unzlibSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { decodeImage, encodeImage } from '../../../src/engine/image/codec'
 import { loadPdfjs } from '../../../src/engine/pdf/pdfjs'
-import { arrangePages, imagesToPdf, mergePdfs, pdfToImages, splitPages } from '../../../src/engine/pdf/tools'
+import { arrangePages, imagesToPdf, mergePdfs, pdfPageCount, pdfToImages, splitPages } from '../../../src/engine/pdf/tools'
 import { sniff } from '../../../src/engine/sniff'
 import { listImages } from '../../../src/engine/pdf/images'
 import { jpegWithOrientation, makeEncryptedPdf, makePhoto, makeTextPages, makeTextPdf, makePdfWithExifJpeg } from '../../fixtures'
@@ -505,5 +505,13 @@ describe('Form yang dipakai di beberapa konteks resource', () => {
     } finally {
       await pdf.loadingTask.destroy()
     }
+  })
+})
+
+describe('pdfPageCount', () => {
+  it('menghitung halaman, menolak PDF terkunci dan rusak', async () => {
+    expect(await pdfPageCount(await makeTextPages(3, 'H'))).toBe(3)
+    await expect(pdfPageCount(await makeEncryptedPdf())).rejects.toMatchObject({ code: 'encrypted' })
+    await expect(pdfPageCount(new Uint8Array([1, 2, 3]))).rejects.toMatchObject({ code: 'corrupt' })
   })
 })

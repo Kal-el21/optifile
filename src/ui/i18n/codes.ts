@@ -1,0 +1,30 @@
+import { NOTE_CODES, type CandidateKind, type EngineErrorCode, type NoteCode } from '../../engine/types'
+import type { SkipReason } from '../../engine/pdf/images'
+import type { id } from './id'
+
+// Record memaksa daftar ini lengkap: kode baru di tipe mesin membuat check gagal sampai ditambahkan
+// di sini, lalu tes i18n gagal sampai kodenya diterjemahkan.
+const all = <T extends string>(r: Record<T, 0>) => Object.keys(r) as T[]
+
+export const CANDIDATE_KINDS = all<CandidateKind>({ auto: 0, color: 0, gray: 0, bw: 0, whitened: 0, rasterized: 0 })
+export const ERROR_CODES = all<EngineErrorCode | 'internal'>({ corrupt: 0, encrypted: 0, unsupported: 0, 'verify-failed': 0, internal: 0 })
+export const SKIP_REASONS = all<SkipReason>({
+  bilevel: 0, small: 0, 'few-colors': 0, 'unsupported-colorspace': 0, 'unsupported-filter': 0, mask: 0,
+})
+// Alasan yang dibawa EngineError('unsupported', alasan); alasan lain memakai pesan umum.
+export const UNSUPPORTED_REASONS = ['too-large', 'jpeg-cmyk', 'signed-or-pdfa'] as const
+export { NOTE_CODES }
+
+type Key = keyof typeof id
+
+export function errorKey(code: EngineErrorCode | 'internal', message?: string): Key {
+  if (code === 'unsupported' && (UNSUPPORTED_REASONS as readonly string[]).includes(message ?? '')) {
+    return `error.unsupported.${message as (typeof UNSUPPORTED_REASONS)[number]}`
+  }
+  // Kode lain (mis. kode angka DOMException dari Worker) tidak punya pesan sendiri.
+  return (ERROR_CODES as readonly unknown[]).includes(code) ? `error.${code}` : 'error.internal'
+}
+
+export function noteKey(note: string): Key | null {
+  return (NOTE_CODES as readonly string[]).includes(note) ? `note.${note as NoteCode}` : null
+}

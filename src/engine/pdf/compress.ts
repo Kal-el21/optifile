@@ -5,7 +5,7 @@ import {
   MIN_JPEG_QUALITY, PREFERRED_JPEG_QUALITY, SCAN_IMAGE_COVERAGE,
 } from '../config'
 import { isFewColors, looksLikePhonePhoto, scaleToMaxDpi, toBlackWhite, toGray, whitenBackground } from '../image/ops'
-import { EngineError, type Candidate, type CandidateKind, type RawImage } from '../types'
+import { EngineError, type Candidate, type CandidateKind, type Note, type RawImage } from '../types'
 import { listImages, prefilterImage, type ImageEntry, type SkipReason } from './images'
 import { inspectPdf, type PdfInfo } from './inspect'
 import { loadPdfjs } from './pdfjs'
@@ -188,10 +188,10 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
   const check = async (b: Built, exp: VerifyExpect): Promise<VerifyResult> =>
     (await decodesBack(b.bytes, b.written)) ? verifyPdf(b.bytes, exp) : { ok: false, reason: 'render' }
 
-  const make = (kind: CandidateKind, b: Built, forced = false, extra: string[] = []): Candidate => ({
+  const make = (kind: CandidateKind, b: Built, forced = false, extra: Note[] = []): Candidate => ({
     kind, bytes: b.bytes, readable: !forced, forced,
-    notes: [...extra, ...((kind === 'gray' || kind === 'bw') && info.pages.includes('text') ? ['photos-only'] : []), ...(b.resized ? ['resized'] : []),
-      ...(b.minQ < Infinity ? [`q:${b.minQ}`] : []), ...(b.minQ < PREFERRED_JPEG_QUALITY ? ['below-preferred-quality'] : [])],
+    notes: [...extra, ...((kind === 'gray' || kind === 'bw') && info.pages.includes('text') ? ['photos-only' as const] : []), ...(b.resized ? ['resized' as const] : []),
+      ...(b.minQ < Infinity ? [`q:${b.minQ}` as const] : []), ...(b.minQ < PREFERRED_JPEG_QUALITY ? ['below-preferred-quality' as const] : [])],
   })
   const result = (candidates: Candidate[], smallestReadableBytes: number | null = null): PdfCompressResult => ({
     info, original: bytes.length, candidates, smallestReadableBytes, skipped: [...skipCount].map(([reason, count]) => ({ reason, count })),
@@ -242,7 +242,7 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
     }
     let best = b
     let v = await check(best, expect)
-    const extra: string[] = []
+    const extra: Note[] = []
     // Kode hilang: naikkan kualitas gambar di halaman itu sekali (s turun 0,1). Masih hilang: gambar di
     // halaman yang gagal dibiarkan asli (spesifikasi 6.5) dan pengguna diberi tahu lewat catatan.
     if (!v.ok && v.reason === 'codes' && v.page !== undefined) {

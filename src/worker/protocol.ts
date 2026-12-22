@@ -12,6 +12,7 @@ export type Op =
   | 'imagesToPdf'
   | 'pdfToImages'
   | 'renderPages'
+  | 'pdfPageCount'
   | 'zip'
 
 export type Request = { id: number; op: Op; args: unknown[] }
