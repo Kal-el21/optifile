@@ -3,11 +3,18 @@ import '../tests/setup'
 import { encodeImage } from '../src/engine/image/codec'
 import { jpegWithOrientation, makePhoto } from '../tests/fixtures'
 
-export { makeEncryptedPdf, makeScanPdf, makeTextPdf } from '../tests/fixtures'
+export { makeEncryptedPdf, makeScanPdf, makeSignedPdf, makeTextPdf } from '../tests/fixtures'
 
 export const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
 
 export const photoJpeg = (w: number, h: number) => encodeImage(makePhoto(w, h), 'jpeg', 90)
+
+// PNG dengan separuh kiri transparan
+export const alphaPng = (w: number, h: number) => {
+  const img = makePhoto(w, h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w / 2; x++) img.data[(y * w + x) * 4 + 3] = 0
+  return encodeImage(img, 'png')
+}
 
 export const orientedJpeg = (w: number, h: number, o: number) => jpegWithOrientation(makePhoto(w, h), o)
 

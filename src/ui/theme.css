@@ -137,3 +137,57 @@ h2,
 p {
   margin: 0;
 }
+
+/* Tautan teks (mis. "Ganti file"), area sentuh tetap 48px */
+.link {
+  flex: none;
+  min-height: 48px;
+  padding: 0 var(--spacing-xs);
+  background: none;
+  border: 0;
+  color: var(--ink);
+  font: 400 16px/1.2 var(--font);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Baris atas: nama file dan ukurannya, lalu tautan teks di kanan */
+.top {
+  display: flex;
+  gap: var(--spacing-md);
+  align-items: center;
+}
+.top .file {
+  flex: 1;
+}
+.file {
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+}
+.file b {
+  overflow-wrap: anywhere;
+}
+.file span {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Judul langkah */
+.step-title {
+  font-size: 22px;
+  line-height: 1.25;
+}
+.step-title:focus {
+  outline: none;
+}
+
+/* Tindakan didorong ke bawah layar supaya terjangkau jempol; tombol garis tepat di atas tombol utama */
+.bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}

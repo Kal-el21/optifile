@@ -57,7 +57,7 @@ mount(Gauge, { target: hasil, props: { bytes: 186 * KB, limitBytes: 200 * KB, sc
 
 add(Note, { children: text(t('warn.smallestReadable', { size: '260 KB', target: '200 KB' })) })
 
-const card = { limitBytes: 200 * KB, notes: [], forced: false, readable: true, selected: false, onselect: noop }
+const card = { limitBytes: 200 * KB, notes: [], forced: false, readable: true, selected: false, name: 'versi', onselect: noop }
 add(VersionCard, { ...card, kind: 'color', bytes: 186 * KB, thumb: thumb('#b9cfe4'), selected: true })
 add(VersionCard, { ...card, kind: 'gray', bytes: 142 * KB, thumb: thumb('#c9cdd0') })
 add(VersionCard, { ...card, kind: 'bw', bytes: 61 * KB, thumb: thumb('#ffffff'), notes: ['photos-only', 'q:62'] })

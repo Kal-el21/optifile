@@ -65,18 +65,6 @@
     flex: none;
     font-variant-numeric: tabular-nums;
   }
-  .link {
-    flex: none;
-    min-height: 48px;
-    padding: 0 var(--spacing-xs);
-    background: none;
-    border: 0;
-    color: var(--ink);
-    font: 400 16px/1.2 var(--font);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    cursor: pointer;
-  }
   p {
     margin-bottom: var(--spacing-xs);
   }

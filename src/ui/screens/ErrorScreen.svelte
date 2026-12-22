@@ -6,9 +6,13 @@
 </script>
 
 <main class="page">
-  <h1 tabindex="-1" aria-describedby="error-reason">{t('error.title')}</h1>
+  <!-- Masih ada file terpilih = galat saat memperkecil, bukan saat membuka file. -->
+  <h1 tabindex="-1" aria-describedby="error-reason">{t(flow.files.length ? 'error.failed' : 'error.title')}</h1>
   <FileErrors id="error-reason" errors={flow.errors} />
   <div class="bottom">
+    {#if flow.files.length}
+      <Button variant="ghost" onclick={() => (flow.screen = 'target')}>{t('error.retry')}</Button>
+    {/if}
     <Button variant="primary" onclick={reset}>{t('error.again')}</Button>
   </div>
 </main>
@@ -20,8 +24,5 @@
   }
   h1:focus {
     outline: none;
-  }
-  .bottom {
-    margin-top: auto;
   }
 </style>
