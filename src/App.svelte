@@ -10,6 +10,8 @@
   import Versions from './ui/screens/Versions.svelte'
   import Done from './ui/screens/Done.svelte'
   import Confirm from './ui/screens/Confirm.svelte'
+  import Batch from './ui/screens/Batch.svelte'
+  import SizeWarning from './ui/screens/SizeWarning.svelte'
   import Busy from './ui/components/Busy.svelte'
   import Gauge from './ui/components/Gauge.svelte'
   import { formatBytes } from './ui/format'
@@ -49,6 +51,10 @@
   <Done />
 {:else if flow.screen === 'confirm'}
   <Confirm />
+{:else if flow.screen === 'batch'}
+  <Batch />
+{:else if flow.screen === 'warn'}
+  <SizeWarning />
 {:else}
   <!-- Layar lain menyusul di tahap berikutnya. -->
   <main class="page">

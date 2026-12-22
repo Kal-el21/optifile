@@ -3,11 +3,12 @@ import type { Candidate, CandidateKind, EngineErrorCode, FileKind } from '../eng
 import type { PdfInfo } from '../engine/pdf/inspect'
 import type { SkipReason } from '../engine/pdf/images'
 import { errorKey } from './i18n/codes'
+import { WARN_FILE_BYTES, WARN_FILE_BYTES_LOW_RAM, WARN_PDF_PAGES } from './config'
 
 export type Picked = { name: string; bytes: Uint8Array; kind: FileKind }
 export type Screen =
   | 'home' | 'action' | 'target' | 'busy' | 'versions' | 'done' | 'batch'
-  | 'images-to-pdf' | 'pdf-to-images' | 'merge' | 'arrange' | 'convert' | 'error' | 'confirm'
+  | 'images-to-pdf' | 'pdf-to-images' | 'merge' | 'arrange' | 'convert' | 'error' | 'confirm' | 'warn'
 export type Action = 'compress' | 'convert' | 'images-to-pdf' | 'pdf-to-images' | 'merge' | 'arrange'
 // Galat dikelompokkan menurut pesan yang akan tampil; files berisi nama file yang kena.
 // message: alasan dari mesin (lihat errorKey).
@@ -21,6 +22,17 @@ export type CompressResult = {
   skipped?: { reason: SkipReason; count: number }[]
 }
 
+// Satu baris di layar banyak file. chosen: indeks di result.candidates; kosong = pengguna belum memilih.
+// fallback: file ini tidak punya versi pilihan pengguna, jadi memakai versi lain. error: kunci kamus pesannya.
+export type BatchItem = {
+  name: string
+  status: 'waiting' | 'working' | 'done' | 'failed'
+  result?: CompressResult
+  chosen?: number
+  fallback?: boolean
+  error?: string
+}
+
 export const flow = $state<{
   screen: Screen
   files: Picked[]
@@ -31,6 +43,9 @@ export const flow = $state<{
   result: CompressResult | null
   // Indeks di result.candidates; -1 = belum ada yang dipilih.
   selected: number
+  batch: BatchItem[]
+  // Jenis versi yang dipilih pengguna untuk semua file; null = belum memilih.
+  batchKind: CandidateKind | null
 }>({
   screen: 'home',
   files: [],
@@ -39,6 +54,8 @@ export const flow = $state<{
   target: null,
   result: null,
   selected: -1,
+  batch: [],
+  batchKind: null,
 })
 
 // sniff hanya membaca byte awal (kotak ftyp HEIC/AVIF jauh di bawah ini), jadi tidak perlu menyalin seluruh file.
@@ -67,6 +84,7 @@ export async function pickFiles(list: FileList | File[]): Promise<void> {
   const files = [...list]
   if (!files.length) return
   const mine = ++generation
+  warned = false
   flow.busy = true
   const ok: Picked[] = []
   const groups = new Map<string, FlowError>()
@@ -101,11 +119,33 @@ export function actionsFor(files: Picked[]): Action[] {
 
 export function choose(action: Action) {
   flow.errors = []
-  // Perkecil banyak file sekaligus menyusul di layar sendiri; layar target hanya untuk satu file.
-  flow.screen = action !== 'compress' ? action : flow.files.length > 1 ? 'batch' : 'target'
+  flow.screen = action === 'compress' ? 'target' : action
 }
 
-const ORDER: CandidateKind[] = ['auto', 'color', 'gray', 'bw', 'whitened', 'rasterized']
+// Perkiraan memori perangkat (GB). Hanya ada di browser berbasis Chromium.
+const deviceMemory = () => (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory
+
+// File besar (atau PDF dengan banyak halaman) bisa menghabiskan memori HP. File diproses satu per satu,
+// jadi yang dihitung file terbesar, bukan jumlahnya.
+export function needsSizeWarning(files: Picked[], pages?: number): boolean {
+  const mem = deviceMemory()
+  const limit = mem !== undefined && mem <= 2 ? WARN_FILE_BYTES_LOW_RAM : WARN_FILE_BYTES
+  return files.some((f) => f.bytes.length > limit) || (pages ?? 0) > WARN_PDF_PAGES
+}
+
+// Peringatan cukup sekali per pilihan file; pengguna yang sudah memilih lanjut tidak ditanya lagi.
+let warned = false
+
+// Dipanggil layar target: tampilkan peringatan file besar dulu kalau perlu, lalu mulai memproses.
+export function begin(targetBytes: number, skipWarning = false): void {
+  flow.target = targetBytes
+  if (skipWarning) warned = true
+  if (!warned && needsSizeWarning(flow.files)) return void (flow.screen = 'warn')
+  if (flow.files.length > 1) startBatch(targetBytes)
+  else startCompress(targetBytes)
+}
+
+export const ORDER: CandidateKind[] = ['auto', 'color', 'gray', 'bw', 'whitened', 'rasterized']
 
 // Indeks kandidat yang ditawarkan di layar versi, urut dari yang paling mirip aslinya.
 // Kalau tidak ada yang terbaca, yang ditawarkan versi paksa.
@@ -188,9 +228,89 @@ function revokeUrls() {
   for (const u of urls.splice(0)) URL.revokeObjectURL(u)
 }
 
+// Versi terbaca terkecil yang muat, untuk file yang tidak punya versi pilihan pengguna. "Jadi gambar" (teks tidak
+// bisa disalin lagi) dan "Latar diputihkan" (tidak pernah dijalankan otomatis) tidak dipilih diam-diam; kalau hanya
+// itu yang ada, pengguna memilih sendiri.
+const NEVER_FALLBACK: CandidateKind[] = ['rasterized', 'whitened']
+function pick(cs: Candidate[], kind: CandidateKind): { chosen?: number; fallback: boolean } {
+  const list = versionList(cs).filter((i) => cs[i].readable && !cs[i].forced)
+  const same = list.find((i) => cs[i].kind === kind)
+  if (same !== undefined) return { chosen: same, fallback: false }
+  const rest = list.filter((i) => !NEVER_FALLBACK.includes(cs[i].kind)).sort((a, b) => cs[a].bytes.length - cs[b].bytes.length)
+  return { chosen: rest[0], fallback: rest.length > 0 }
+}
+
+// File yang sudah muat tanpa mengubah tampilan tetap memakai versi otomatis.
+export const needsChoice = (it: BatchItem) => it.status === 'done' && it.result!.candidates[0]?.kind !== 'auto'
+
+export function applyKindToAll(kind: CandidateKind): void {
+  flow.batchKind = kind
+  for (const it of flow.batch) {
+    if (!needsChoice(it)) continue
+    const p = pick(it.result!.candidates, kind)
+    // Tidak ada versi yang cocok: pilihan manual yang sudah ada dibiarkan.
+    if (p.chosen !== undefined || it.chosen === undefined) Object.assign(it, p)
+  }
+}
+
+export function chooseFor(index: number, candidateIndex: number): void {
+  const it = flow.batch[index]
+  it.chosen = candidateIndex
+  it.fallback = false
+}
+
+// File diproses satu per satu supaya memori HP tidak dipakai beberapa file sekaligus.
+// Catatan: hasil semua file (semua versinya) tetap disimpan sampai reset, kira-kira jumlah file × jumlah versi ×
+// target. Untuk target portal (ratusan KB sampai beberapa MB) itu masih kecil, dan pengguna butuh semuanya untuk
+// mengganti versi per file dan membuat ZIP.
+// Satu file gagal tidak menghentikan yang lain; batal menghentikan seluruh antrean.
+export async function startBatch(targetBytes: number): Promise<void> {
+  const mine = ++generation
+  flow.target = targetBytes
+  flow.errors = []
+  flow.batchKind = null
+  flow.batch = flow.files.map((f) => ({ name: f.name, status: 'waiting' }))
+  flow.screen = 'batch'
+  for (const [i, f] of flow.files.entries()) {
+    const it = flow.batch[i]
+    it.status = 'working'
+    try {
+      const r = await call<CompressResult>(
+        f.kind === 'pdf' ? 'compressPdf' : 'compressImage',
+        f.bytes.slice(),
+        // Tanda tangan / PDF/A tidak bisa dikonfirmasi per file di sini: file itu dilewati dengan pesannya.
+        f.kind === 'pdf' ? { targetBytes, stripMetadata: true, allowSignedOrPdfa: false } : { targetBytes },
+      )
+      if (mine !== generation) return
+      // Hanya versi yang ditawarkan yang disimpan; versi paksa butuh pratinjau satu per satu, jadi tidak dipakai di sini.
+      const offered = new Set(versionList(r.candidates).filter((j) => !r.candidates[j].forced))
+      if (!offered.size) {
+        Object.assign(it, { status: 'failed', error: 'batch.noFit' })
+        continue
+      }
+      it.result = { ...r, candidates: r.candidates.filter((_, j) => offered.has(j)) }
+      it.status = 'done'
+      if (!needsChoice(it)) it.chosen = 0
+      else if (flow.batchKind) Object.assign(it, pick(it.result.candidates, flow.batchKind))
+    } catch (e) {
+      if (mine !== generation) return
+      const err = e as { name?: string; code?: string; message?: string }
+      if (err.name === 'AbortError') {
+        // File yang sudah selesai tetap bisa diunduh; sisanya ditandai dibatalkan.
+        for (const rest of flow.batch.slice(i)) Object.assign(rest, { status: 'failed', error: 'batch.cancelled' })
+        return
+      }
+      Object.assign(it, { status: 'failed', error: errorKey((err.code ?? 'internal') as EngineErrorCode, err.message) })
+    }
+  }
+}
+
 export function reset() {
   revokeUrls()
   generation++
+  warned = false
+  flow.batch = []
+  flow.batchKind = null
   flow.busy = false
   flow.files = []
   flow.errors = []

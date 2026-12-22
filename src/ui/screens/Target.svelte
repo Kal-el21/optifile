@@ -5,10 +5,12 @@
   import { TARGET_PRESETS_KB } from '../config'
   import { formatBytes, parseTarget } from '../format'
   import { lang, t } from '../i18n/index.svelte'
-  import { flow, reset, startCompress } from '../flow.svelte'
+  import { begin, flow, reset } from '../flow.svelte'
 
   const KB = 1024
   const file = $derived(flow.files[0])
+  const many = flow.files.length > 1
+  const total = flow.files.reduce((n, f) => n + f.bytes.length, 0)
   const presets = TARGET_PRESETS_KB.map((kb) => kb * KB)
   // Kembali dari layar lain: target sebelumnya dipakai lagi (sebagai chip kalau cocok, kalau tidak di isian).
   const last = flow.target
@@ -21,16 +23,21 @@
 
   function submit() {
     invalid = target === null
-    if (target !== null) startCompress(target)
+    if (target !== null) begin(target)
   }
 </script>
 
 <main class="page">
   <div class="top">
-    <p class="file"><b>{file.name}</b><span>{formatBytes(file.bytes.length, lang.current)}</span></p>
+    {#if many}
+      <p class="file"><b>{t('batch.count', { count: flow.files.length })}</b><span>{formatBytes(total, lang.current)}</span></p>
+    {:else}
+      <p class="file"><b>{file.name}</b><span>{formatBytes(file.bytes.length, lang.current)}</span></p>
+    {/if}
     <button type="button" class="link" onclick={reset}>{t('choose.other')}</button>
   </div>
-  <Gauge bytes={file.bytes.length} limitBytes={target ?? undefined} />
+  <!-- Garis ukur hanya untuk satu file; untuk banyak file ukurannya berbeda-beda. -->
+  {#if !many}<Gauge bytes={file.bytes.length} limitBytes={target ?? undefined} />{/if}
   <h1 class="step-title" tabindex="-1">{t('target.question')}</h1>
   <Chips
     name="target"
