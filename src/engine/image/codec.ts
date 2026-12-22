@@ -80,7 +80,7 @@ export function readImageSize(b: Uint8Array): { width: number; height: number } 
   }
 }
 
-// Browser tertentu menggambar file terpotong sebagian tanpa galat. Tanpa EOI (JPEG) / IEND (PNG),
+// Browser tertentu menggambar file terpotong sebagian tanpa galat. Tanpa EOI (JPEG) / IEND (PNG) / panjang RIFF (WebP),
 // jalur browser dilewati dan jSquash yang memutuskan (biasanya 'corrupt').
 export function looksComplete(b: Uint8Array, kind: string): boolean {
   if (kind === 'jpeg') {
@@ -93,6 +93,8 @@ export function looksComplete(b: Uint8Array, kind: string): boolean {
     for (let i = b.length - 8; i >= 8; i--) if (textAt(b, i, 'IEND')) return true
     return false
   }
+  // Ukuran RIFF (u32 LE di byte 4) + 8 = panjang file utuh
+  if (kind === 'webp') return b.length >= 8 && (b[4] | (b[5] << 8) | (b[6] << 16)) + b[7] * 2 ** 24 + 8 <= b.length
   return true
 }
 
@@ -260,25 +262,53 @@ function decodeHeic(bytes: Uint8Array): Promise<RawImage> {
 }
 
 // Decode lewat browser (di Worker): profil warna (mis. Display P3) dikonversi ke sRGB dan orientasi EXIF
-// diterapkan browser. null = tidak tersedia (Node, WebKit tanpa OffscreenCanvas) atau format ditolak browser
-// (mis. AVIF di Safari lama), lalu jSquash dipakai sebagai cadangan.
+// diterapkan browser. null = tidak tersedia (Node, WebKit tanpa OffscreenCanvas), browser tidak dipercaya
+// (lihat browserTrusted), format ditolak browser (mis. AVIF di Safari lama), atau galat lain sesudah bitmap
+// jadi (mis. memori canvas); jSquash lalu dipakai sebagai cadangan. Hanya 'too-large' yang diteruskan.
 async function decodeInBrowser(bytes: Uint8Array, kind: string): Promise<RawImage | null> {
   if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return null
+  return (await browserTrusted()) ? drawInBrowser(bytes, kind) : null
+}
+
+async function drawInBrowser(bytes: Uint8Array, kind: string): Promise<RawImage | null> {
   let bmp: ImageBitmap
   try {
     bmp = await createImageBitmap(new Blob([bytes as BlobPart], { type: `image/${kind}` }), { colorSpaceConversion: 'default', imageOrientation: 'from-image' })
   } catch {
     return null
   }
+  let canvas: OffscreenCanvas | null = null
   try {
     checkPixels(bmp)
-    const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d', { willReadFrequently: true })
+    const { width, height } = bmp
+    canvas = new OffscreenCanvas(width, height)
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
     if (!ctx) return null
     ctx.drawImage(bmp, 0, 0)
-    return toRaw(ctx.getImageData(0, 0, bmp.width, bmp.height, { colorSpace: 'srgb' }))
+    bmp.close() // lepas secepatnya: puncak memori jadi canvas + hasil baca (~2x RGBA)
+    return toRaw(ctx.getImageData(0, 0, width, height, { colorSpace: 'srgb' }))
+  } catch (e) {
+    if (e instanceof EngineError) throw e
+    return null
   } finally {
     bmp.close()
+    if (canvas) canvas.width = canvas.height = 0
   }
+}
+
+export const sameRaw = (a: RawImage, b: RawImage) =>
+  a.width === b.width && a.height === b.height && a.data.length === b.data.length && a.data.every((v, i) => v === b.data[i])
+
+// Browser anti-fingerprinting (Tor, LibreWolf, Brave) diam-diam mengacak/memutihkan hasil getImageData.
+// Sekali per Worker: gambar 4x4 berwarna jelas harus kembali persis sama; kalau tidak, jalur browser dimatikan.
+let trusted: Promise<boolean> | null = null
+function browserTrusted(): Promise<boolean> {
+  return (trusted ??= (async () => {
+    const probe: RawImage = { data: new Uint8ClampedArray(64), width: 4, height: 4 }
+    for (let i = 0; i < 16; i++) probe.data.set([i * 16 + 3, 255 - i * 13, (i * 71) % 256, 255], i * 4)
+    const got = await drawInBrowser(await encodeImage(probe, 'png'), 'png').catch(() => null)
+    return !!got && sameRaw(got, probe)
+  })())
 }
 
 export async function decodeImage(bytes: Uint8Array): Promise<RawImage> {

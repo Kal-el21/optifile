@@ -102,9 +102,12 @@ async function tileBpp(img: RawImage, out: Out): Promise<number> {
   return (await encodeImage(stack, out, PREFERRED_JPEG_QUALITY)).length / (stack.width * stack.height)
 }
 
-// JPEG tanpa penanda akhir bisa jadi terpotong (bagian bawah abu-abu) atau memang ditulis begitu oleh kamera.
-// Tetap diproses; catatan ini membuat tampilan meminta pengguna memeriksa gambarnya.
-const truncatedNote = (bytes: Uint8Array) => (sniff(bytes) === 'jpeg' && !looksComplete(bytes, 'jpeg') ? ['maybe-truncated'] : [])
+// JPEG/WebP tanpa penanda akhir yang utuh bisa jadi terpotong (bagian bawah abu-abu) atau memang ditulis begitu
+// oleh kamera. Tetap diproses kalau decoder sanggup; catatan ini membuat tampilan meminta pengguna memeriksa gambarnya.
+const truncatedNote = (bytes: Uint8Array) => {
+  const k = sniff(bytes)
+  return (k === 'jpeg' || k === 'webp') && !looksComplete(bytes, k) ? ['maybe-truncated'] : []
+}
 
 export async function compressImage(
   bytes: Uint8Array,

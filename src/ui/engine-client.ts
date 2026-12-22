@@ -26,14 +26,20 @@ function getWorker(): Worker {
     if (res.ok) p.resolve(res.value)
     else p.reject(new EngineError(res.code as EngineErrorCode, res.message))
   }
-  // Worker gagal dimuat atau mati: tolak semua dan buat Worker baru pada call berikutnya.
-  w.onerror = (e) => {
-    e.preventDefault()
+  // Worker gagal dimuat, mati, atau balasannya tidak bisa dibaca (messageerror): tolak semua dan buat Worker
+  // baru pada call berikutnya. Worker yang dibunuh diam-diam (mis. kehabisan memori tanpa event) tidak
+  // terdeteksi di sini; layar Busy selalu punya tombol batal, yang memanggil cancel() dan mengosongkan antrean.
+  const fail = (message: string) => {
     w.terminate()
     if (worker !== w) return // Worker lama yang sudah diganti; janji yang tertunda milik Worker baru
     worker = null
-    rejectAll(new EngineError('internal' as EngineErrorCode, e.message || 'worker error'))
+    rejectAll(new EngineError('internal' as EngineErrorCode, message))
   }
+  w.onerror = (e) => {
+    e.preventDefault()
+    fail(e.message || 'worker error')
+  }
+  w.onmessageerror = () => fail('messageerror')
   return (worker = w)
 }
 

@@ -25,5 +25,6 @@ export const OUTPUT_SUFFIX = '-kecil'
 // Batas piksel satu render halaman (~64 MB RGBA): halaman besar (A0, MediaBox raksasa) dirender di bawah dpi yang diminta
 export const MAX_RENDER_PIXELS = 16_000_000
 
-// Batas piksel satu foto yang di-decode (~200 MB RGBA); lebih dari ini ditolak 'too-large' sebelum decode
+// Batas piksel satu foto yang di-decode (~200 MB RGBA); lebih dari ini ditolak 'too-large' sebelum decode.
+// Jalur browser memuncak sekitar 2x RGBA (canvas + hasil getImageData; bitmap dilepas sesudah digambar).
 export const MAX_DECODE_PIXELS = 50_000_000

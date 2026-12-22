@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import decodeJpeg from '@jsquash/jpeg/decode.js'
 import { EngineError } from '../../../src/engine/types'
-import { decodeImage, encodeImage, looksComplete, readExifOrientation, readImageSize, stripMetadata } from '../../../src/engine/image/codec'
+import { decodeImage, encodeImage, looksComplete, sameRaw, readExifOrientation, readImageSize, stripMetadata } from '../../../src/engine/image/codec'
 import { cmykJpeg, jpegWithOrientation, makePhoto, makeQrImage } from '../../fixtures'
 
 // Decoder JPEG dibungkus mata-mata supaya tes bisa memastikan foto raksasa ditolak sebelum di-decode.
@@ -276,5 +276,25 @@ describe('pemeriksaan header', () => {
     expect(looksComplete(cutJpeg, 'jpeg')).toBe(false)
     expect(looksComplete(cutPng, 'png')).toBe(false)
     await expect(decodeImage(cutPng)).rejects.toMatchObject({ code: 'corrupt' })
+  })
+})
+
+describe('WebP terpotong dan pembanding piksel', () => {
+  // jSquash menolak WebP terpotong ('corrupt'), jadi catatan 'maybe-truncated' tidak sempat muncul untuk WebP dari jSquash.
+  it('WebP dipotong 70% -> tidak utuh, decode corrupt', async () => {
+    const webp = await encodeImage(makePhoto(200, 150), 'webp', 80)
+    expect(looksComplete(webp, 'webp')).toBe(true)
+    const cut = webp.subarray(0, Math.floor(webp.length * 0.7))
+    expect(looksComplete(cut, 'webp')).toBe(false)
+    await expect(decodeImage(cut)).rejects.toMatchObject({ code: 'corrupt' })
+  })
+
+  it('sameRaw: piksel sama persis -> true, satu nilai bergeser -> false', () => {
+    const a = makePhoto(4, 4)
+    expect(sameRaw(a, { ...a, data: a.data.slice() })).toBe(true)
+    const noisy = a.data.slice()
+    noisy[5] ^= 1
+    expect(sameRaw(a, { ...a, data: noisy })).toBe(false)
+    expect(sameRaw(a, { ...a, width: 2, height: 8 })).toBe(false)
   })
 })
