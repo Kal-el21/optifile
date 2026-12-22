@@ -1,6 +1,9 @@
 import { configDefaults, defineConfig } from 'vitest/config'
+import { svelte } from '@sveltejs/vite-plugin-svelte'
 
 export default defineConfig({
+  // Modul .svelte.ts (rune $state) perlu dikompilasi Svelte
+  plugins: [svelte()],
   resolve: {
     alias: [
       // Di Node pakai build legacy pdf.js
