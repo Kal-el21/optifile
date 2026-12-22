@@ -25,6 +25,14 @@ export function errorKey(code: EngineErrorCode | 'internal', message?: string): 
   return (ERROR_CODES as readonly unknown[]).includes(code) ? `error.${code}` : 'error.internal'
 }
 
+// Gabung dan atur halaman menolak PDF dengan 'unsupported' kalau isian formulir tidak bisa digambar ulang atau
+// halaman yang tersisa tidak bisa dipastikan bersih dari isi halaman yang dihapus. Mesin tidak membedakan keduanya
+// untuk pengguna, jadi pesannya satu yang mencakup kedua alasan.
+export function toolErrorKey(code: EngineErrorCode | 'internal', message: string | undefined, rewritesPdf: boolean): Key {
+  const key = errorKey(code, message)
+  return rewritesPdf && key === 'error.unsupported' ? 'tool.rejected' : key
+}
+
 export function noteKey(note: string): Key | null {
   return (NOTE_CODES as readonly string[]).includes(note) ? `note.${note as NoteCode}` : null
 }

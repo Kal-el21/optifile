@@ -1,8 +1,9 @@
 import { call, cancel } from './engine-client'
-import type { Candidate, CandidateKind, EngineErrorCode, FileKind } from '../engine/types'
+import type { Candidate, CandidateKind, EngineErrorCode, FileKind, Note } from '../engine/types'
 import type { PdfInfo } from '../engine/pdf/inspect'
 import type { SkipReason } from '../engine/pdf/images'
-import { errorKey } from './i18n/codes'
+import { errorKey, toolErrorKey } from './i18n/codes'
+import type { Key } from './i18n/index.svelte'
 import { WARN_FILE_BYTES, WARN_FILE_BYTES_LOW_RAM, WARN_PDF_PAGES } from './config'
 
 // pageCount: jumlah halaman PDF (dibaca saat file dipilih), untuk peringatan PDF yang terlalu banyak halamannya.
@@ -14,6 +15,10 @@ export type Action = 'compress' | 'convert' | 'images-to-pdf' | 'pdf-to-images' 
 // Galat dikelompokkan menurut pesan yang akan tampil; files berisi nama file yang kena.
 // message: alasan dari mesin (lihat errorKey).
 export type FlowError = { code: string; message?: string; files: string[] }
+
+// Hasil alat selain perkecil. pages: jumlah halaman kalau hasilnya PDF (untuk pratinjau).
+// Disimpan di flow supaya layar hasil (dan nanti "Lanjut: perkecil ukuran") bisa memakai byte-nya.
+export type Output = { name: string; bytes: Uint8Array; pages?: number; notes?: Note[] }
 
 export type CompressResult = {
   original: number
@@ -50,6 +55,10 @@ export const flow = $state<{
   batch: BatchItem[]
   // Jenis versi yang dipilih pengguna untuk semua file; null = belum memilih.
   batchKind: CandidateKind | null
+  // Hasil alat lain; kosong = layar alat masih di langkah pengaturan.
+  outputs: Output[]
+  // Pesan galat alat lain (kunci kamus); null = tidak ada.
+  toolError: Key | null
 }>({
   screen: 'home',
   files: [],
@@ -61,6 +70,8 @@ export const flow = $state<{
   selected: -1,
   batch: [],
   batchKind: null,
+  outputs: [],
+  toolError: null,
 })
 
 // sniff hanya membaca byte awal (kotak ftyp HEIC/AVIF jauh di bawah ini), jadi tidak perlu menyalin seluruh file.
@@ -122,9 +133,32 @@ export function actionsFor(files: Picked[]): Action[] {
   return many ? ['compress', 'images-to-pdf', 'convert'] : ['compress', 'convert', 'images-to-pdf']
 }
 
+// Alat yang menunggu jawaban peringatan file besar; 'compress' = peringatan dari layar target.
+let afterWarning: Action = 'compress'
+const maxPages = () => Math.max(0, ...flow.files.map((f) => f.pageCount ?? 0))
+
+// Alat lain langsung memproses file (thumbnail, hasil), jadi peringatan file besar muncul sebelum layarnya dibuka.
 export function choose(action: Action) {
   flow.errors = []
-  flow.screen = action === 'compress' ? 'target' : action
+  flow.outputs = []
+  flow.toolError = null
+  if (action === 'compress') return void (flow.screen = 'target')
+  if (!warned && needsSizeWarning(flow.files, maxPages())) {
+    afterWarning = action
+    return void (flow.screen = 'warn')
+  }
+  flow.screen = action
+}
+
+// Jawaban layar peringatan file besar.
+export function proceedWarning(): void {
+  warned = true
+  if (afterWarning === 'compress') begin(flow.target!, true)
+  else flow.screen = afterWarning
+}
+
+export function cancelWarning(): void {
+  flow.screen = afterWarning === 'compress' ? 'target' : 'action'
 }
 
 // Perkiraan memori perangkat (GB). Hanya ada di browser berbasis Chromium.
@@ -145,8 +179,8 @@ let warned = false
 export function begin(targetBytes: number, skipWarning = false): void {
   flow.target = targetBytes
   if (skipWarning) warned = true
-  const pages = Math.max(0, ...flow.files.map((f) => f.pageCount ?? 0))
-  if (!warned && needsSizeWarning(flow.files, pages)) return void (flow.screen = 'warn')
+  afterWarning = 'compress'
+  if (!warned && needsSizeWarning(flow.files, maxPages())) return void (flow.screen = 'warn')
   if (flow.files.length > 1) startBatch(targetBytes)
   else startCompress(targetBytes)
 }
@@ -311,6 +345,43 @@ export async function startBatch(targetBytes: number): Promise<void> {
   }
 }
 
+// Galat satu file dicatat di list, dikelompokkan menurut pesan yang akan tampil (seperti saat memilih file).
+export function addFileError(list: FlowError[], e: unknown, name: string): void {
+  const err = e as { code?: string; message?: string }
+  const code = err.code ?? 'internal'
+  const key = errorKey(code as EngineErrorCode, err.message)
+  const g = list.find((x) => errorKey(x.code as EngineErrorCode, x.message) === key)
+  if (g) g.files.push(name)
+  else list.push({ code, message: err.message, files: [name] })
+}
+
+// Menjalankan satu alat lain. Pekerjaan yang dibatalkan atau digantikan (reset, pekerjaan baru) tidak menulis hasil.
+// rewritesPdf: alat yang menulis ulang PDF (gabung, atur halaman); penolakannya memakai pesan umum alat.
+// failed: tempat work mencatat file yang gagal tanpa menghentikan file lain; ditulis ke flow.errors di akhir,
+// juga kalau work akhirnya gagal.
+// Batal (cancel) membuat call di dalam work ditolak AbortError; layar kembali ke pengaturan tanpa pesan.
+export async function runTool(work: (failed: FlowError[]) => Promise<Output[]>, rewritesPdf = false): Promise<void> {
+  const mine = ++generation
+  const failed: FlowError[] = []
+  flow.outputs = []
+  flow.errors = []
+  flow.toolError = null
+  flow.busy = true
+  try {
+    const out = await work(failed)
+    if (mine === generation) flow.outputs = out
+  } catch (e) {
+    if (mine !== generation) return
+    const err = e as { name?: string; code?: string; message?: string }
+    if (err.name !== 'AbortError') flow.toolError = toolErrorKey((err.code ?? 'internal') as EngineErrorCode, err.message, rewritesPdf)
+  } finally {
+    if (mine === generation) {
+      flow.busy = false
+      flow.errors = failed
+    }
+  }
+}
+
 export function reset() {
   revokeUrls()
   generation++
@@ -324,5 +395,7 @@ export function reset() {
   flow.targetText = ''
   flow.result = null
   flow.selected = -1
+  flow.outputs = []
+  flow.toolError = null
   flow.screen = 'home'
 }
