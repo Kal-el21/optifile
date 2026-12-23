@@ -5,14 +5,15 @@
   import { t } from '../i18n/index.svelte'
   import Button from './Button.svelte'
 
-  // pageCount null = gambar (JPEG), selain itu PDF yang halamannya dirender saat pratinjau dibuka.
-  let { bytes, pageCount, name, downloadLabel, ondownload, onclose }: {
+  // pageCount null = gambar (bertipe type), selain itu PDF yang halamannya dirender (JPEG) saat pratinjau dibuka.
+  let { bytes, pageCount, name, downloadLabel, ondownload, onclose, type = 'image/jpeg' }: {
     bytes: Uint8Array
     pageCount: number | null
     name: string
     downloadLabel: string
     ondownload: () => void
     onclose: () => void
+    type?: string
   } = $props()
 
   const MIN = 100
@@ -27,14 +28,14 @@
     // URL milik pratinjau ini saja, dilepas saat dialog ditutup.
     const urls: string[] = []
     let alive = true
-    const add = (b: Uint8Array) => {
-      const u = URL.createObjectURL(new Blob([b as BlobPart], { type: 'image/jpeg' }))
+    const add = (b: Uint8Array, mime = 'image/jpeg') => {
+      const u = URL.createObjectURL(new Blob([b as BlobPart], { type: mime }))
       urls.push(u)
       pages.push(u)
     }
     // Dialog bawaan: fokus terkunci di dalamnya, Esc menutupnya.
     dialog.showModal()
-    if (pageCount === null) add(bytes)
+    if (pageCount === null) add(bytes, type)
     else {
       // Satu halaman per giliran: halaman pertama cepat tampil, memori tidak memuncak sebanyak jumlah halaman,
       // dan render berhenti begitu dialog ditutup. Byte disalin karena call memindahkan buffer.

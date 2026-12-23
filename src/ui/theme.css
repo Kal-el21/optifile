@@ -191,3 +191,16 @@ p {
   flex-direction: column;
   gap: var(--spacing-md);
 }
+
+/* Keterangan pendukung di bawah pilihan */
+.hint {
+  color: var(--muted);
+  font-size: 15px;
+  max-width: 65ch;
+}
+
+/* Judul kecil di atas sekelompok pilihan (legend chip disembunyikan, jadi judulnya ditulis terlihat) */
+.group-title {
+  font-weight: 700;
+  margin-bottom: var(--spacing-sm);
+}

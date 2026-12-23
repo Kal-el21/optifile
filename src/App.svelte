@@ -1,8 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import Button from './ui/components/Button.svelte'
   import { t } from './ui/i18n/index.svelte'
-  import { cancelCompress, flow, reset } from './ui/flow.svelte'
+  import { cancelCompress, flow } from './ui/flow.svelte'
   import Home from './ui/screens/Home.svelte'
   import ChooseAction from './ui/screens/ChooseAction.svelte'
   import ErrorScreen from './ui/screens/ErrorScreen.svelte'
@@ -12,15 +11,25 @@
   import Confirm from './ui/screens/Confirm.svelte'
   import Batch from './ui/screens/Batch.svelte'
   import SizeWarning from './ui/screens/SizeWarning.svelte'
+  import ImagesToPdf from './ui/screens/ImagesToPdf.svelte'
+  import PdfToImages from './ui/screens/PdfToImages.svelte'
+  import Merge from './ui/screens/Merge.svelte'
+  import Arrange from './ui/screens/Arrange.svelte'
+  import Convert from './ui/screens/Convert.svelte'
   import Busy from './ui/components/Busy.svelte'
   import Gauge from './ui/components/Gauge.svelte'
   import { formatBytes } from './ui/format'
   import { lang } from './ui/i18n/index.svelte'
 
-  // Saat layar berganti, fokus pindah ke judul supaya pembaca layar membacakan layar baru.
+  // Saat layar berganti (juga saat alat lain berpindah antara pengaturan dan hasil, atau mulai/selesai/batal
+  // memproses), fokus pindah ke judul supaya pembaca layar membacakan layar baru dan fokus tidak jatuh ke body
+  // ketika tombol yang tadi difokus hilang.
   let first = true
   $effect(() => {
     flow.screen
+    flow.outputs.length
+    flow.busy
+    flow.signed.length
     if (first) return void (first = false)
     tick().then(() => document.querySelector<HTMLElement>('h1')?.focus())
   })
@@ -55,20 +64,15 @@
   <Batch />
 {:else if flow.screen === 'warn'}
   <SizeWarning />
-{:else}
-  <!-- Layar lain menyusul di tahap berikutnya. -->
-  <main class="page">
-    <h1 tabindex="-1">{t('soon.text')}</h1>
-    <Button variant="ghost" onclick={reset}>{t('soon.back')}</Button>
-  </main>
+{:else if flow.screen === 'images-to-pdf'}
+  <ImagesToPdf />
+{:else if flow.screen === 'pdf-to-images'}
+  <PdfToImages />
+{:else if flow.screen === 'merge'}
+  <Merge />
+{:else if flow.screen === 'arrange'}
+  <Arrange />
+{:else if flow.screen === 'convert'}
+  <Convert />
 {/if}
 
-<style>
-  h1 {
-    font-size: 22px;
-    line-height: 1.25;
-  }
-  h1:focus {
-    outline: none;
-  }
-</style>

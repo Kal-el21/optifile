@@ -29,8 +29,10 @@ export function zipFiles(files: { name: string; bytes: Uint8Array }[]): Uint8Arr
   return zipSync(out)
 }
 
+// Nama yang sudah berakhiran (hasil alat lain yang diteruskan) tidak diberi akhiran lagi.
 export function outputName(original: string, ext: string): string {
   const dot = original.lastIndexOf('.')
   const stem = dot > 0 ? original.slice(0, dot) : original
-  return `${stem}${OUTPUT_SUFFIX}.${ext}`
+  const done = stem.endsWith(OUTPUT_SUFFIX) && stem.length > OUTPUT_SUFFIX.length
+  return `${stem}${done ? '' : OUTPUT_SUFFIX}.${ext}`
 }

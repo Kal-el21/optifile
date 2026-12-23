@@ -2,7 +2,7 @@
   import Button from '../components/Button.svelte'
   import { formatBytes } from '../format'
   import { lang, t } from '../i18n/index.svelte'
-  import { begin, flow } from '../flow.svelte'
+  import { cancelWarning, flow, proceedWarning } from '../flow.svelte'
 
   // File terbesar yang memicu peringatan
   const big = flow.files.reduce((a, b) => (b.bytes.length > a.bytes.length ? b : a))
@@ -14,8 +14,8 @@
   <h1 class="step-title" tabindex="-1" aria-describedby="warn-text">{t('sizeWarn.title')}</h1>
   <p id="warn-text" class="text">{t('sizeWarn.text')}</p>
   <div class="bottom">
-    <Button variant="ghost" onclick={() => begin(flow.target!, true)}>{t('confirm.go')}</Button>
-    <Button variant="primary" onclick={() => (flow.screen = 'target')}>{t('confirm.cancel')}</Button>
+    <Button variant="ghost" onclick={proceedWarning}>{t('confirm.go')}</Button>
+    <Button variant="primary" onclick={cancelWarning}>{t('confirm.cancel')}</Button>
   </div>
 </main>
 

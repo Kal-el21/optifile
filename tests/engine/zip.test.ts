@@ -37,6 +37,11 @@ describe('outputName', () => {
     expect(outputName('scan', 'jpg')).toBe('scan-kecil.jpg')
     expect(outputName('a.b.c.png', 'webp')).toBe('a.b.c-kecil.webp')
   })
+  it('hasil yang diteruskan ke alat lain tidak diberi akhiran dua kali', () => {
+    expect(outputName('KTP-depan-kecil.pdf', 'pdf')).toBe('KTP-depan-kecil.pdf')
+    expect(outputName('foto-kecil.png', 'jpg')).toBe('foto-kecil.jpg')
+    expect(outputName('kecil.pdf', 'pdf')).toBe('kecil-kecil.pdf')
+  })
 })
 
 describe('zipFiles nama berbahaya di Windows/macOS', () => {

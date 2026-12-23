@@ -77,7 +77,8 @@ describe('compressPdf', () => {
     const ok = r.candidates.filter((c) => c.readable && c.bytes.length <= 120 * 1024)
     expect(ok.length).toBeGreaterThan(0)
     for (const c of ok) expect((await inspectPdf(c.bytes)).pages).toEqual(['scan'])
-  })
+    // Sekitar 7 detik kalau berjalan sendiri, tapi bisa lebih dari 30 detik saat semua tes berjalan bersamaan.
+  }, 90_000)
 
   it('scan ber-OCR, target 120 KB: kandidat gray ada dan teks OCR tetap sama', async () => {
     const pdf = await bigScanPdf(await scanPhoto(), 95, true)
