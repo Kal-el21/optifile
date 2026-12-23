@@ -157,9 +157,11 @@ test('geser dengan mouse lalu lepas di luar daftar tidak meninggalkan item tersa
   const last = (await rows.nth(2).boundingBox())!
   await page.mouse.move(grip.x + 20, grip.y + 20)
   await page.mouse.down()
-  await page.mouse.move(grip.x + 20, last.y + last.height / 2, { steps: 10 })
+  // Sampai tiga perempat baris terakhir: item baru ditukar setelah pointer melewati titik tengah item tujuan.
+  const y = last.y + last.height * 0.75
+  await page.mouse.move(grip.x + 20, y, { steps: 10 })
   // Lepas di luar daftar: ke tepi kiri (di luar baris), lalu ke bawah layar, tanpa melewati baris lain
-  await page.mouse.move(2, last.y + last.height / 2, { steps: 5 })
+  await page.mouse.move(2, y, { steps: 5 })
   await page.mouse.move(2, 800, { steps: 5 })
   await page.mouse.up()
   await expect(rows.nth(2)).toContainText('a.jpg')
@@ -201,4 +203,64 @@ test('gabung dengan PDF bertanda tangan meminta konfirmasi dan menyebut nama fil
   await page.getByRole('button', { name: 'Tetap lanjutkan' }).click()
   const out = await download(page, 'Unduh kontrak-kecil.pdf')
   expect((await PDFDocument.load(out.bytes)).getPageCount()).toBe(2)
+})
+
+test('baris pendek diseret ke baris tinggi tertukar sekali dan tidak bolak-balik', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'gerak pointer kecil diuji di Chromium')
+  await page.setViewportSize({ width: 1280, height: 1400 })
+  // Nama tanpa spasi yang sangat panjang dibungkus jadi banyak baris, jadi barisnya jauh lebih tinggi.
+  const long = `${'panjang'.repeat(70)}.jpg`
+  await open(page, [jpg('a.jpg', await photoJpeg(200, 150)), jpg(long, await photoJpeg(200, 150))], 'Jadikan PDF')
+  const rows = page.locator('.reorder li')
+  await expect(rows).toHaveText([/a\.jpg/, /panjang/])
+  const short = (await rows.nth(0).boundingBox())!
+  const tall = (await rows.nth(1).boundingBox())!
+  // Setelah ditukar, baris tinggi harus masih ada di bawah pointer; kalau tidak, tes ini tidak menguji apa-apa.
+  const gap = tall.y - short.y - short.height
+  expect(tall.height * 0.4).toBeGreaterThan(short.height + gap)
+  const grip = (await rows.nth(0).locator('.grip').boundingBox())!
+  const x = grip.x + grip.width / 2
+  await page.mouse.move(x, grip.y + grip.height / 2)
+  await page.mouse.down()
+  // Langkah kecil sampai 60% tinggi baris tinggi (melewati titik tengahnya), lalu beberapa gerakan 1px lagi.
+  const end = tall.y + tall.height * 0.6
+  await page.mouse.move(x, end, { steps: 30 })
+  for (let i = 1; i <= 4; i++) {
+    await page.mouse.move(x, end + i)
+    await expect(rows).toHaveText([/panjang/, /a\.jpg/])
+  }
+  await page.mouse.up()
+  await expect(rows).toHaveText([/panjang/, /a\.jpg/])
+  await expect(page.locator('.reorder-live')).toHaveText('a.jpg sekarang di posisi 2 dari 2.')
+})
+
+test('selama "Lanjut: perkecil ukuran" membaca hasil, semua tombol layar hasil mati', async ({ page }) => {
+  await open(page, [jpg('KTP.jpg', await photoJpeg(300, 400))], 'Jadikan PDF')
+  await page.locator('.bottom').getByRole('button', { name: 'Jadikan PDF' }).click()
+  const next = page.getByRole('button', { name: 'Lanjut: perkecil ukuran' })
+  await expect(next).toBeVisible({ timeout: 60_000 })
+  // Pesan 'sniff' ke Worker ditahan sampai __release() dipanggil, supaya keadaan "sedang membaca" bisa diperiksa.
+  await page.evaluate(() => {
+    const proto = Worker.prototype
+    const orig = proto.postMessage as (this: Worker, msg: unknown, transfer: Transferable[]) => void
+    const held: (() => void)[] = []
+    ;(window as unknown as { __release: () => void }).__release = () => {
+      proto.postMessage = orig as typeof proto.postMessage
+      for (const go of held.splice(0)) go()
+    }
+    const hold = function (this: Worker, msg: unknown, transfer: Transferable[]) {
+      if ((msg as { op?: string })?.op === 'sniff') return void held.push(() => orig.call(this, msg, transfer))
+      orig.call(this, msg, transfer)
+    }
+    proto.postMessage = hold as typeof proto.postMessage
+  })
+  await next.click()
+  const buttons = page.locator('.bottom button')
+  await expect(next).toBeDisabled()
+  const n = await buttons.count()
+  expect(n).toBeGreaterThanOrEqual(4)
+  for (let i = 0; i < n; i++) await expect(buttons.nth(i)).toBeDisabled()
+  await expect(page.getByText('Membaca file…')).toBeVisible()
+  await page.evaluate(() => (window as unknown as { __release: () => void }).__release())
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Batas ukuran di portal berapa?')
 })

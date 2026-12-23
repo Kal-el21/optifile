@@ -54,17 +54,20 @@
   {/if}
   <ResultNotes {notes} />
   {#if failed}<p role="alert">{t('error.internal')}</p>{/if}
+  <!-- Tombol mati tanpa penjelasan membingungkan; status ini juga dibacakan pembaca layar -->
+  <p class="status" aria-live="polite">{flow.busy ? t('home.reading') : ''}</p>
+  <!-- Selama "Lanjut: perkecil ukuran" membaca hasil, semua tombol dimatikan supaya tidak ada aksi yang bertabrakan -->
   <div class="bottom">
     {#if one}
-      <Button variant="ghost" onclick={(e) => ((opener = e.currentTarget as HTMLElement), (preview = true))}>{t('action.closer')}</Button>
+      <Button variant="ghost" disabled={flow.busy} onclick={(e) => ((opener = e.currentTarget as HTMLElement), (preview = true))}>{t('action.closer')}</Button>
     {/if}
-    <Button variant="primary" onclick={download}>{t('action.download', { name })}</Button>
+    <Button variant="primary" disabled={flow.busy} onclick={download}>{t('action.download', { name })}</Button>
     <!-- Satu PDF (gambar jadi PDF, gabung, atur) bisa langsung diperkecil tanpa diunduh dan dipilih lagi -->
     {#if one && ext(one.name) === 'pdf'}
       <Button variant="ghost" disabled={flow.busy} onclick={() => continueWith('compress')}>{t('tool.continueCompress')}</Button>
     {/if}
-    <Button variant="ghost" onclick={() => ((flow.outputs = []), (flow.errors = []))}>{t('tool.again')}</Button>
-    <Button variant="ghost" onclick={reset}>{t('error.again')}</Button>
+    <Button variant="ghost" disabled={flow.busy} onclick={() => ((flow.outputs = []), (flow.errors = []))}>{t('tool.again')}</Button>
+    <Button variant="ghost" disabled={flow.busy} onclick={reset}>{t('error.again')}</Button>
   </div>
 </main>
 
@@ -81,6 +84,10 @@
 {/if}
 
 <style>
+  .status {
+    margin: 0;
+    font-weight: 700;
+  }
   .summary {
     color: var(--muted);
     max-width: 65ch;

@@ -91,7 +91,9 @@ async function check(f: File): Promise<Picked | { code: string; message?: string
     const pageCount = kind === 'pdf' ? await call<number>('pdfPageCount', bytes.slice()) : undefined
     return { name: f.name, bytes, kind, pageCount }
   } catch (e) {
-    const err = e as { code?: string; message?: string }
+    const err = e as { name?: string; code?: string; message?: string }
+    // Dibatalkan pengguna (cancel): bukan galat file, pemanggil yang memutuskan.
+    if (err.name === 'AbortError') throw e
     return { code: err.code ?? 'internal', message: err.message }
   }
 }
@@ -120,6 +122,9 @@ export async function pickFiles(list: FileList | File[]): Promise<void> {
       if (g) g.files.push(f.name)
       else groups.set(key, { ...r, files: [f.name] })
     }
+  } catch {
+    // Dibatalkan (check hanya melempar AbortError): tetap di layar sekarang tanpa pesan galat.
+    return
   } finally {
     if (mine === generation) flow.busy = false
   }
@@ -139,6 +144,9 @@ export function actionsFor(files: Picked[]): Action[] {
 // Alat yang menunggu jawaban peringatan file besar; 'compress' = peringatan dari layar target.
 let afterWarning: Action = 'compress'
 const maxPages = () => Math.max(0, ...flow.files.map((f) => f.pageCount ?? 0))
+const totalPages = () => flow.files.reduce((n, f) => n + (f.pageCount ?? 0), 0)
+// Alat yang memproses semua file sekaligus; peringatannya memakai jumlah ukuran dan halaman.
+const ALL_AT_ONCE: Action[] = ['merge', 'images-to-pdf']
 
 // Alat lain langsung memproses file (thumbnail, hasil), jadi peringatan file besar muncul sebelum layarnya dibuka.
 export function choose(action: Action) {
@@ -147,7 +155,8 @@ export function choose(action: Action) {
   flow.toolError = null
   flow.signed = []
   if (action === 'compress') return void (flow.screen = 'target')
-  if (!warned && needsSizeWarning(flow.files, maxPages())) {
+  const all = ALL_AT_ONCE.includes(action)
+  if (!warned && needsSizeWarning(flow.files, all ? totalPages() : maxPages(), all)) {
     afterWarning = action
     return void (flow.screen = 'warn')
   }
@@ -168,12 +177,14 @@ export function cancelWarning(): void {
 // Perkiraan memori perangkat (GB). Hanya ada di browser berbasis Chromium.
 const deviceMemory = () => (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory
 
-// File besar (atau PDF dengan banyak halaman) bisa menghabiskan memori HP. File diproses satu per satu,
-// jadi yang dihitung file terbesar, bukan jumlahnya.
-export function needsSizeWarning(files: Picked[], pages?: number): boolean {
+// File besar (atau PDF dengan banyak halaman) bisa menghabiskan memori HP. Kebanyakan alat memproses file satu
+// per satu, jadi yang dihitung file terbesar. all: semua file diproses sekaligus (gabung, gambar jadi PDF), jadi
+// yang dihitung jumlah ukurannya; pages juga diisi jumlah halaman semua file.
+export function needsSizeWarning(files: Picked[], pages?: number, all = false): boolean {
   const mem = deviceMemory()
   const limit = mem !== undefined && mem <= 2 ? WARN_FILE_BYTES_LOW_RAM : WARN_FILE_BYTES
-  return files.some((f) => f.bytes.length > limit) || (pages ?? 0) > WARN_PDF_PAGES
+  const bytes = all ? files.reduce((n, f) => n + f.bytes.length, 0) : Math.max(0, ...files.map((f) => f.bytes.length))
+  return bytes > limit || (pages ?? 0) > WARN_PDF_PAGES
 }
 
 // Peringatan cukup sekali per pilihan file; pengguna yang sudah memilih lanjut tidak ditanya lagi.
@@ -368,7 +379,14 @@ export async function continueWith(action: Action): Promise<void> {
   const mine = ++generation
   flow.busy = true
   // Dibaca lewat jalur yang sama dengan file pilihan pengguna (jenis file dan jumlah halaman).
-  const r = await check(new File([o.bytes as BlobPart], o.name))
+  let r: Awaited<ReturnType<typeof check>>
+  try {
+    r = await check(new File([o.bytes as BlobPart], o.name))
+  } catch {
+    // Dibatalkan: tetap di layar hasil tanpa pesan galat.
+    if (mine === generation) flow.busy = false
+    return
+  }
   if (mine !== generation) return
   flow.busy = false
   revokeUrls()

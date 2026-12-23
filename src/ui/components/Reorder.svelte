@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte'
   import { t } from '../i18n/index.svelte'
-  import { move } from '../tools'
+  import { move, shouldSwap } from '../tools'
 
   // Daftar yang urutannya bisa diubah. Geser lewat pegangan dengan pointer events (sentuh dan mouse; HTML5
   // drag-and-drop tidak jalan di HP), atau dengan tombol depan/belakang untuk keyboard dan pembaca layar.
@@ -56,8 +56,9 @@
     startAt = ids().indexOf(id)
   }
 
-  // Item yang sedang diseret langsung pindah ke posisi item di bawah jari. Gerak dan lepas didengar di window:
-  // saat {#each} memindahkan baris di DOM, pegangan kehilangan pointer capture, dan tanpa ini seretan tersangkut.
+  // Item yang sedang diseret pindah ke posisi item di bawah jari setelah jari melewati titik tengahnya. Gerak dan
+  // lepas didengar di window: saat {#each} memindahkan baris di DOM, pegangan kehilangan pointer capture, dan tanpa
+  // ini seretan tersangkut.
   function over(e: PointerEvent) {
     if (!dragging) return
     const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-id]')
@@ -65,7 +66,13 @@
     const order = ids()
     const from = order.indexOf(dragging)
     const to = order.indexOf(el.dataset.id!)
-    if (from >= 0 && to >= 0 && from !== to) onchange(move(order, from, to))
+    if (from < 0 || to < 0 || from === to) return
+    const r = el.getBoundingClientRect()
+    // Di kisi, item di baris kisi yang sama ada di kiri/kanan: titik tengahnya dihitung mendatar.
+    const self = list.querySelector<HTMLElement>(`[data-id="${CSS.escape(dragging)}"]`)?.getBoundingClientRect()
+    const sideways = grid && self !== undefined && Math.abs(self.top - r.top) < 1
+    const hit = sideways ? shouldSwap(from, to, e.clientX, { top: r.left, height: r.width }) : shouldSwap(from, to, e.clientY, r)
+    if (hit) onchange(move(order, from, to))
   }
 
   function up() {

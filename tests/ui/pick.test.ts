@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 // Mesin palsu: byte pertama menentukan hasil. 'P' = PDF, 'L' = PDF terkunci, 'J' = JPEG, selain itu tidak dikenal.
 // File bernama "lambat*" baru selesai setelah release() dipanggil. 'B' = PDF 61 halaman.
+// Byte kedua 2 = pekerjaan dibatalkan (cancel) saat dibaca.
 let release: () => void = () => {}
 let started: Promise<void>
 let markStarted: () => void = () => {}
@@ -14,6 +15,7 @@ vi.mock('../../src/ui/engine-client', () => ({
       markStarted()
       await wait
     }
+    if (bytes[1] === 2) throw new DOMException('dibatalkan', 'AbortError')
     if (op === 'sniff') return c === 'P' || c === 'L' || c === 'B' ? 'pdf' : c === 'J' ? 'jpeg' : null
     if (c === 'L') throw Object.assign(new Error(), { code: 'encrypted' })
     if (op === 'pdfPageCount') return c === 'B' ? 61 : 1
@@ -21,9 +23,10 @@ vi.mock('../../src/ui/engine-client', () => ({
   }),
 }))
 
-const { begin, flow, pickFiles, reset } = await import('../../src/ui/flow.svelte')
+const { begin, continueWith, flow, pickFiles, reset } = await import('../../src/ui/flow.svelte')
 const { WARN_PDF_PAGES } = await import('../../src/ui/config')
 const file = (name: string, c: string, slow = false) => new File([new Uint8Array([c.charCodeAt(0), slow ? 1 : 0])], name)
+const aborted = (name: string) => new File([new Uint8Array(['P'.charCodeAt(0), 2])], name)
 
 beforeEach(() => {
   reset()
@@ -90,4 +93,24 @@ it('PDF dengan halaman di atas batas memunculkan peringatan sebelum diproses', a
   begin(200 * 1024)
   expect(flow.screen).toBe('warn')
   vi.unstubAllGlobals()
+})
+
+it('pilihan file yang dibatalkan tidak menampilkan galat', async () => {
+  await pickFiles([aborted('surat.pdf')])
+  expect(flow.screen).toBe('home')
+  expect(flow.errors).toEqual([])
+  expect(flow.busy).toBe(false)
+})
+
+it('"Lanjut: perkecil ukuran" yang dibatalkan tetap di layar hasil tanpa galat', async () => {
+  const out = { name: 'gabung-kecil.pdf', bytes: new Uint8Array(['P'.charCodeAt(0), 2]) }
+  flow.outputs = [out]
+  flow.screen = 'merge'
+  const job = continueWith('compress')
+  expect(flow.busy).toBe(true)
+  await job
+  expect(flow.screen).toBe('merge')
+  expect(flow.errors).toEqual([])
+  expect(flow.outputs).toEqual([out])
+  expect(flow.busy).toBe(false)
 })

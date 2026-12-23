@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { arrangeOps, move, pageName } from '../../src/ui/tools'
+import { arrangeOps, move, pageName, shouldSwap } from '../../src/ui/tools'
 import { toolErrorKey } from '../../src/ui/i18n/codes'
-import { addFileError, cancelWarning, choose, flow, proceedWarning, reset, runTool, type Picked } from '../../src/ui/flow.svelte'
+import { addFileError, begin, cancelWarning, choose, flow, proceedWarning, reset, runTool, type Picked } from '../../src/ui/flow.svelte'
 import { WARN_FILE_BYTES, WARN_PDF_PAGES } from '../../src/ui/config'
 
 afterEach(() => {
@@ -106,4 +106,40 @@ it('pekerjaan yang digantikan reset tidak menulis hasil maupun galat', async () 
   await job
   expect(flow.outputs).toEqual([])
   expect(flow.errors).toEqual([])
+})
+
+it('geser: tukar hanya setelah pointer melewati titik tengah item tujuan searah gerakan', () => {
+  const rect = { top: 100, height: 200 } // titik tengah 200
+  // Ke bawah (item tujuan sesudah item yang diseret)
+  expect(shouldSwap(0, 1, 150, rect)).toBe(false)
+  expect(shouldSwap(0, 1, 250, rect)).toBe(true)
+  // Ke atas (item tujuan sebelum item yang diseret)
+  expect(shouldSwap(2, 1, 250, rect)).toBe(false)
+  expect(shouldSwap(2, 1, 150, rect)).toBe(true)
+  expect(shouldSwap(1, 1, 150, rect)).toBe(false)
+})
+
+it('baris pendek diseret ke baris tinggi: setelah ditukar, baris tinggi di bawah pointer tidak menukar balik', () => {
+  // Baris pendek A (0..40) di atas baris tinggi B (48..248). Pointer di 160 melewati tengah B (148): tukar.
+  expect(shouldSwap(0, 1, 160, { top: 48, height: 200 })).toBe(true)
+  // Sekarang B di 0..200 dan A di 208..248; pointer di 160 masih di atas B, tengah B = 100. A sekarang indeks 1.
+  expect(shouldSwap(1, 0, 160, { top: 0, height: 200 })).toBe(false)
+})
+
+// Sepuluh PDF 7 MB × 50 halaman di HP RAM 2 GB: tiap file di bawah batas, jumlahnya jauh di atas.
+const seven = new Uint8Array(7 * 1024 * 1024)
+const ten = Array.from({ length: 10 }, (_, i): Picked => ({ name: `${i}.pdf`, bytes: seven, kind: 'pdf', pageCount: 50 }))
+
+it('gabung memproses semua file sekaligus: peringatan memakai jumlah ukuran dan halaman', () => {
+  vi.stubGlobal('navigator', { deviceMemory: 2 })
+  flow.files = ten
+  choose('merge')
+  expect(flow.screen).toBe('warn')
+})
+
+it('perkecil banyak file memproses satu per satu: file yang sama tidak diberi peringatan', () => {
+  vi.stubGlobal('navigator', { deviceMemory: 2 })
+  flow.files = ten
+  begin(200 * 1024)
+  expect(flow.screen).not.toBe('warn')
 })
