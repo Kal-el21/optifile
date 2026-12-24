@@ -21,5 +21,14 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    // Emulasi HP, terang dan gelap: hanya alur tampilan. Mesin, Worker, dan offline sudah diuji di desktop,
+    // dan diulang di sini hanya memperlama uji. iPhone memakai WebKit, jadi uji PDF ikut dilewati di sana.
+    ...(['light', 'dark'] as const).flatMap((colorScheme) =>
+      ([['pixel7', 'Pixel 7'], ['iphone13', 'iPhone 13']] as const).map(([name, device]) => ({
+        name: colorScheme === 'light' ? name : `${name}-dark`,
+        testMatch: /(foundation|home|compress|batch|tools|privacy)\.spec\.ts$/,
+        use: { ...devices[device], colorScheme },
+      })),
+    ),
   ],
 })

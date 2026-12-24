@@ -190,7 +190,9 @@
   .item .file {
     align-items: center;
   }
+  /* Boleh menyempit dan dipatah supaya nama file panjang tidak keluar dari kartu */
   .item .link {
+    flex: 0 1 auto;
     padding: 0;
     text-align: left;
     overflow-wrap: anywhere;

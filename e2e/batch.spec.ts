@@ -122,7 +122,10 @@ test('pratinjau satu file sebelum unduh', async ({ page }) => {
   const dialog = page.locator('dialog[open]')
   await expect(dialog.locator('img').first()).toBeVisible()
   await expect(dialog).toContainText('b-kecil.jpg')
-  await dialog.getByRole('button', { name: 'Tutup' }).click()
+  const close = dialog.getByRole('button', { name: 'Tutup' })
+  // Tautan teks pendek tetap punya area sentuh 48px
+  expect((await close.boundingBox())!.width).toBeGreaterThanOrEqual(48)
+  await close.click()
   await expect(page.locator('dialog[open]')).toHaveCount(0)
   await expect(open).toBeFocused()
 })
@@ -142,4 +145,14 @@ test('catatan versi yang dipakai tiap file tampil di daftar', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Unduh semua (ZIP)' })).toBeEnabled({ timeout: 60_000 })
   await expect(page.locator('.item', { hasText: 'logo.png' })).toContainText('latar putih')
   await expect(page.locator('.item', { hasText: 'a.jpg' })).not.toContainText('latar putih')
+})
+
+// Ruang di dalam kartu dibandingkan lebar isinya: tidak ada yang meluber ke luar kartu atau layar.
+test('nama file panjang tetap di dalam kartu di layar 360px', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await shrink(page, [jpg('foto-dengan-nama-yang-panjang.jpg', await photoJpeg(400, 300)), jpg('b.jpg', await photoJpeg(400, 300))], 3)
+  await expect(page.getByRole('button', { name: 'Unduh semua (ZIP)' })).toBeEnabled({ timeout: 60_000 })
+  const spill = await page.locator('.item').evaluateAll((items) => items.filter((el) => el.scrollWidth > el.clientWidth).length)
+  expect(spill).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 })
