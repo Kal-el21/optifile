@@ -7,6 +7,10 @@
   // pekerjaan yang sedang berjalan atau hasil yang belum diunduh.
   startUpdates()
   const show = $derived(update.ready && flow.screen === 'home' && !flow.busy)
+  // Versi baru sudah dipasang dari tab lain: muat ulang begitu aman (di beranda, tidak ada proses).
+  $effect(() => {
+    if (update.installed && flow.screen === 'home' && !flow.busy) location.reload()
+  })
 </script>
 
 <!-- Wadah live region selalu ada (kosong), supaya isinya diumumkan pembaca layar saat muncul. -->

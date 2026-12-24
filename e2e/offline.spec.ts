@@ -76,6 +76,18 @@ test.describe('offline', () => {
     // Mesin berat disimpan di cache sendiri saat dipakai
     expect(entries.some((e) => e.cache === 'optifile-mesin' && e.url.endsWith('.wasm'))).toBe(true)
   })
+  test('halaman HTML di alamat aset tidak disimpan ke cache mesin', async ({ page }) => {
+    // Setelah deploy baru, tab lama meminta berkas versi lama yang sudah tidak ada. Server yang menjawab dengan
+    // index.html status 200 (vite preview juga begitu) tidak boleh membuat HTML itu tersimpan sebagai berkas mesin.
+    await home(page)
+    await waitForSW(page)
+    const type = await page.evaluate(async () => (await fetch('/assets/tidak-ada.js')).headers.get('content-type'))
+    expect(type).toContain('text/html')
+    // Workbox menyimpan ke cache sesudah jawaban dikirim; beri waktu supaya penyimpanan yang salah sempat terjadi.
+    await page.waitForTimeout(1000)
+    const cached = await page.evaluate(async () => !!(await (await caches.open('optifile-mesin')).match('/assets/tidak-ada.js')))
+    expect(cached).toBe(false)
+  })
 })
 
 test('manifest valid', async ({ page }) => {

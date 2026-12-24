@@ -18,7 +18,8 @@
   function dropped(e: DragEvent) {
     e.preventDefault()
     dragging = false
-    if (disabled) return
+    // Beranda yang disembunyikan di balik halaman privasi tidak menerima file.
+    if (disabled || input.closest('[inert]')) return
     const files = [...(e.dataTransfer?.files ?? [])]
     if (files.length) onfiles(files)
   }

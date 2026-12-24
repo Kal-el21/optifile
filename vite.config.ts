@@ -66,6 +66,9 @@ const pwa = VitePWA({
           // Satu versi aplikasi memakai sekitar 30 berkas mesin; pdf.js punya 169 CMap (teks CJK) dan belasan font.
           // Batas 400 cukup untuk semuanya ditambah beberapa versi lama, jadi CMap tidak sampai menggeser mesin.
           expiration: { maxEntries: 400, purgeOnQuotaError: true },
+          // Berkas yang sudah tidak ada (mis. versi lama yang diminta tab lama) bisa dijawab server dengan halaman HTML
+          // berstatus 200. Jawaban HTML tidak pernah disimpan, supaya tidak tersaji selamanya sebagai berkas mesin.
+          plugins: [{ cacheWillUpdate: async ({ response }) => (response.headers.get('content-type')?.includes('text/html') ? null : response) }],
         },
       },
     ],

@@ -63,9 +63,14 @@
 
 <UpdateNotice />
 
+<!-- Halaman privasi tampil di atas layar yang sedang aktif. Layar itu tetap terpasang tapi disembunyikan (hidden: keluar
+     dari pohon aksesibilitas dan urutan Tab), supaya suntingan yang belum disimpan (putaran, urutan, ukuran yang diketik)
+     masih ada saat kembali. Privacy diletakkan lebih dulu supaya fokus ke h1 di atas menemukan judulnya. -->
 {#if privacy}
   <Privacy onback={back} />
-{:else if flow.screen === 'home'}
+{/if}
+<div hidden={privacy} inert={privacy}>
+{#if flow.screen === 'home'}
   <Home />
 {:else if flow.screen === 'action'}
   <ChooseAction />
@@ -100,4 +105,4 @@
 {:else if flow.screen === 'convert'}
   <Convert />
 {/if}
-
+</div>

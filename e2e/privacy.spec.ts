@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { photoJpeg } from './fixtures'
+import { makeTextPages } from '../tests/fixtures'
 
 let foreign: string[] = []
 
@@ -84,7 +85,8 @@ test('tidak ada request saat halaman privasi dibuka', async ({ page }) => {
   // Kontrol di halaman ini juga memenuhi target sentuh 48px.
   const small = await page.evaluate(() =>
     [...document.querySelectorAll('main button, main a')]
-      .filter((e) => e.getBoundingClientRect().height < 48)
+      // Layar di bawahnya ikut ada di DOM tapi disembunyikan; hanya kontrol halaman privasi yang dihitung.
+      .filter((e) => !e.closest('[hidden]') && e.getBoundingClientRect().height < 48)
       .map((e) => e.outerHTML.slice(0, 80)),
   )
   expect(small).toEqual([])
@@ -120,4 +122,49 @@ test('membuka halaman privasi lewat tombol maju browser tidak menghapus hasil', 
   await page.goBack()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(title!)
   await expect(page.getByRole('main')).toContainText('foto-hasil.jpg')
+})
+
+test('membuka halaman privasi tidak menghapus suntingan di layar atur halaman', async ({ page }) => {
+  await page.goto('/')
+  // Riwayat [/, /#privasi], lalu kembali: #privasi tersisa sebagai langkah maju.
+  await page.getByRole('link', { name: 'tanpa unggah' }).click()
+  await page.getByRole('button', { name: 'Kembali ke beranda' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('File terlalu besar untuk portal? Perkecil di sini.')
+
+  const buffer = Buffer.from(await makeTextPages(3, 'Laporan'))
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'laporan.pdf', mimeType: 'application/pdf', buffer })
+  await page.locator('.actions').getByRole('button', { name: 'Atur atau pisah halaman' }).click()
+  const title = await page.getByRole('heading', { level: 1 }).textContent()
+  await page.getByRole('button', { name: 'Hapus halaman 2' }).click()
+  await page.getByRole('button', { name: 'Putar halaman 3' }).click()
+  // Thumbnail hanya ada di browser yang bisa merender PDF di Worker (WebKit Windows tidak punya OffscreenCanvas).
+  const thumbs = await page.evaluate(() => typeof OffscreenCanvas !== 'undefined')
+  const thumb3 = page.locator('.reorder li').nth(2).locator('img')
+  if (thumbs) await expect(thumb3).toHaveCSS('rotate', '90deg')
+
+  const edited = async () => {
+    const h1 = page.getByRole('heading', { level: 1 })
+    await expect(h1).toHaveText(title!)
+    await expect(h1).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Kembalikan halaman 2' })).toBeVisible()
+    if (thumbs) await expect(thumb3).toHaveCSS('rotate', '90deg')
+  }
+  const privacy = async () => {
+    const h1 = page.getByRole('heading', { level: 1 })
+    await expect(h1).toHaveText('File Anda tidak pernah dikirim')
+    await expect(h1).toBeFocused()
+    // Layar yang disembunyikan tidak terbaca dan tidak bisa dicapai dengan Tab.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'Kembalikan halaman 2' })).toHaveCount(0)
+  }
+
+  await page.goForward()
+  await privacy()
+  await page.getByRole('button', { name: 'Kembali ke beranda' }).click()
+  await edited()
+
+  await page.goForward()
+  await privacy()
+  await page.goBack()
+  await edited()
 })
