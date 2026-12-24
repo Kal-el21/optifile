@@ -1,0 +1,12 @@
+# Header keamanan untuk Cloudflare Pages. CSP sama dengan tag meta di index.html,
+# ditambah frame-ancestors yang hanya berlaku lewat header (aplikasi tidak boleh dibuka di dalam iframe situs lain).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+# Service Worker selalu diperiksa ulang supaya pembaruan aplikasi cepat terdeteksi.
+/sw.js
+  Cache-Control: no-cache

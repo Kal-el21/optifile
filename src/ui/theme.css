@@ -138,9 +138,10 @@ p {
   margin: 0;
 }
 
-/* Tautan teks (mis. "Ganti file"), area sentuh tetap 48px */
+/* Tautan teks (mis. "Ganti file"), area sentuh tetap 48px, juga untuk kata pendek seperti "Tutup" */
 .link {
   flex: none;
+  min-width: 48px;
   min-height: 48px;
   padding: 0 var(--spacing-xs);
   background: none;

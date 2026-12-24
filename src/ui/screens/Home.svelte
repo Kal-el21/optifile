@@ -17,7 +17,6 @@
 <main class="page">
   <header>
     <span class="brand">{t('app.name')}</span>
-    <!-- Halaman privasi menyusul; tautan sudah diarahkan ke sana. -->
     <a href="#privasi"><span class="pill">{t('app.noUpload')}</span></a>
   </header>
   <h1 tabindex="-1">{t('home.title')}</h1>

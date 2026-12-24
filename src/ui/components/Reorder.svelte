@@ -82,6 +82,11 @@
   }
 </script>
 
+<!-- Pegangan hanya untuk pointer; keyboard dan pembaca layar memakai tombol panah. -->
+{#snippet grip(id: string)}
+  <span class="grip" aria-hidden="true" onpointerdown={(e) => down(e, id)}>⠿</span>
+{/snippet}
+
 <svelte:window onpointermove={over} onpointerup={up} onpointercancel={up} />
 
 <p class="hint">{t('reorder.hint')}</p>
@@ -89,11 +94,15 @@
   {#each items as it, i (it.id)}
     <li data-id={it.id} class={{ dragging: dragging === it.id, off: it.off }}>
       {#if boxes}<div class="thumb">{#if it.thumb}<img src={it.thumb} alt="" style:rotate="{it.rotate ?? 0}deg" />{/if}</div>{/if}
-      <b class="label">{it.label}</b>
+      <!-- Di kisi, pegangan pindah ke baris nama: pegangan dan dua tombol panah (3 × 48px) tidak muat satu baris di layar 360px. -->
+      {#if grid}
+        <div class="head"><b class="label">{it.label}</b>{@render grip(it.id)}</div>
+      {:else}
+        <b class="label">{it.label}</b>
+      {/if}
       {@render extra?.(it.id)}
       <div class="tools">
-        <!-- Pegangan hanya untuk pointer; keyboard dan pembaca layar memakai tombol di sebelahnya. -->
-        <span class="grip" aria-hidden="true" onpointerdown={(e) => down(e, it.id)}>⠿</span>
+        {#if !grid}{@render grip(it.id)}{/if}
         <button type="button" class="tool earlier" aria-label={t('reorder.earlier', { label: nameOf(it) })} disabled={i === 0} onclick={() => step(i, -1)}>{grid ? '←' : '↑'}</button>
         <button type="button" class="tool later" aria-label={t('reorder.later', { label: nameOf(it) })} disabled={i === items.length - 1} onclick={() => step(i, 1)}>{grid ? '→' : '↓'}</button>
       </div>
@@ -181,9 +190,15 @@
     opacity: 0.45;
     cursor: not-allowed;
   }
+  /* minmax(0, 1fr): isi kartu yang lebar tidak boleh melebarkan kolom sampai keluar layar */
   .grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-xs);
   }
   .grid li {
     flex-direction: column;

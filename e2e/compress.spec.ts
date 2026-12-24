@@ -153,7 +153,7 @@ test('foto yang tampak terpotong diberi peringatan', async ({ page }) => {
 test('batal saat proses kembali ke layar target', async ({ page }) => {
   await shrink(page, { name: 'besar.jpg', mimeType: 'image/jpeg', buffer: await photoJpeg(4000, 3000) }, { text: '10 KB' })
   // Tunggu sampai proses benar-benar berjalan (teks status muncul) sebelum membatalkan
-  await expect(page.getByRole('status')).toHaveText('Sedang memperkecil…')
+  await expect(page.getByRole('status').filter({ hasText: 'Sedang memperkecil' })).toHaveText('Sedang memperkecil…')
   await page.getByRole('button', { name: 'Batalkan' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Batas ukuran di portal berapa?')
 })

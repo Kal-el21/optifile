@@ -109,12 +109,14 @@
     height: 22px;
     margin: 0;
   }
+  /* "Kembalikan" tidak muat di samping "Putar" di layar 360px: turun ke baris sendiri */
   .row {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--spacing-xs);
   }
   .small {
-    flex: 1;
+    flex: 1 1 auto;
     min-height: 48px;
     padding: 0 var(--spacing-xs);
     background: transparent;

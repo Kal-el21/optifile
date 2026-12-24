@@ -101,6 +101,21 @@ test('atur halaman: hapus halaman 2 dan putar halaman 3', async ({ page }) => {
   expect(pageHas(doc, 1, 'Laporan halaman 3')).toBe(true)
 })
 
+test('atur halaman di layar 360px tidak bergulir ke samping, juga saat halaman dihapus', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await open(page, [pdf('laporan.pdf', await makeTextPages(3, 'Laporan'))], 'Atur atau pisah halaman')
+  await page.getByRole('button', { name: 'Hapus halaman 2' }).click()
+  await expect(page.getByRole('button', { name: 'Kembalikan halaman 2' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  const spill = await page.locator('.reorder li').evaluateAll((items) => items.filter((el) => el.scrollWidth > el.clientWidth).length)
+  expect(spill).toBe(0)
+  // Pegangan seret dan tombol panah tetap 48px
+  for (const b of await page.locator('.reorder li').first().locator('.grip, .tool').all()) {
+    const box = (await b.boundingBox())!
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(48)
+  }
+})
+
 test('pisah per halaman', async ({ page }) => {
   await open(page, [pdf('laporan.pdf', await makeTextPages(3, 'Laporan'))], 'Atur atau pisah halaman')
   await page.getByRole('button', { name: 'Pisah per halaman (ZIP)' }).click()
