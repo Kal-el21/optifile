@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { b64, makeEncryptedPdf, makeScanPdf, makeTextPdf, orientedJpeg, p3PatchJpeg, photoJpeg } from './fixtures'
 
@@ -10,11 +11,19 @@ let origin: string
 // Tanpa itu pdf.js tidak bisa merender di Worker, jadi tes yang merender PDF dilewati di sana.
 let canRenderPdf = true
 const requests: string[] = []
+// Berkas pdf.js gagal dimuat (mis. path loader tidak sama dengan path yang disalin vite.config.ts).
+// vite preview menjawab path yang tidak ada dengan index.html berstatus 200, jadi jawaban HTML juga dihitung gagal.
+const pdfjsFailed: string[] = []
+const pdfjsVersion: string = JSON.parse(readFileSync('node_modules/pdfjs-dist/package.json', 'utf8')).version
 
 test.beforeAll(async ({ browser, baseURL }) => {
   origin = new URL(baseURL!).origin
   const context = await browser.newContext()
   context.on('request', (r) => requests.push(r.url()))
+  context.on('response', (r) => {
+    const html = (r.headers()['content-type'] ?? '').includes('text/html')
+    if (r.url().includes('/pdfjs/') && (!r.ok() || html)) pdfjsFailed.push(`${r.status()} ${r.url()}`)
+  })
   page = await context.newPage()
   await page.goto('/e2e/harness.html')
   await page.waitForFunction(() => 'engine' in window)
@@ -133,7 +142,9 @@ test('PDF dengan font standar tidak tertanam tetap punya teks setelah kompres', 
   expect(r.count).toBeGreaterThanOrEqual(1)
   expect(r.mean).toBeLessThan(250)
   expect(r.textMin).toBeLessThan(128)
-  expect(requests.slice(before).some((u) => u.includes('/pdfjs/standard_fonts/'))).toBe(true)
+  // Path berisi versi pdf.js, supaya setelah upgrade cache tidak menyajikan berkas versi lama
+  expect(requests.slice(before).some((u) => u.includes(`/pdfjs/${pdfjsVersion}/standard_fonts/`))).toBe(true)
+  expect(pdfjsFailed).toEqual([])
 })
 
 test('foto Display P3 tidak pucat', async ({ browserName }) => {

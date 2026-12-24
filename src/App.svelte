@@ -18,6 +18,7 @@
   import Convert from './ui/screens/Convert.svelte'
   import Busy from './ui/components/Busy.svelte'
   import Gauge from './ui/components/Gauge.svelte'
+  import UpdateNotice from './ui/components/UpdateNotice.svelte'
   import { formatBytes } from './ui/format'
   import { lang } from './ui/i18n/index.svelte'
 
@@ -39,6 +40,8 @@
 </script>
 
 <svelte:window ondragover={block} ondrop={block} />
+
+<UpdateNotice />
 
 {#if flow.screen === 'home'}
   <Home />

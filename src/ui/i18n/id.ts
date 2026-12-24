@@ -2,6 +2,8 @@
 export const id = {
   'app.name': 'Optifile',
   'app.noUpload': 'tanpa unggah',
+  'update.ready': 'Versi baru tersedia',
+  'update.reload': 'Muat ulang',
   'home.title': 'File terlalu besar untuk portal? Perkecil di sini.',
   'home.intro': 'PDF, JPG, PNG, atau foto HEIC dari iPhone. File diproses di HP ini dan tidak dikirim ke mana pun.',
   'home.pick': 'Pilih file',

@@ -4,6 +4,8 @@ import type { id } from './id'
 export const en: Record<keyof typeof id, string> = {
   'app.name': 'Optifile',
   'app.noUpload': 'no upload',
+  'update.ready': 'A new version is available',
+  'update.reload': 'Reload',
   'home.title': 'File too big for the portal? Shrink it here.',
   'home.intro': 'PDF, JPG, PNG, or HEIC photos from an iPhone. Files are processed on this phone and never sent anywhere.',
   'home.pick': 'Choose files',
