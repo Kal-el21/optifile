@@ -107,7 +107,7 @@ export const id = {
   'error.corrupt': 'File ini rusak atau tidak lengkap, jadi tidak bisa dibuka. Coba unduh atau simpan ulang filenya, lalu pilih lagi.',
   'error.encrypted': 'PDF ini dikunci kata sandi. Buka kuncinya dulu di aplikasi PDF, lalu pilih lagi.',
   'error.unsupported': 'Jenis file belum didukung. Pilih PDF, JPG, PNG, WebP, AVIF, atau foto HEIC.',
-  'error.unsupported.too-large': 'Foto ini terlalu besar untuk diproses di HP (lebih dari 50 megapiksel). Perkecil dulu di aplikasi galeri, lalu pilih lagi.',
+  'error.unsupported.too-large': 'Foto ini terlalu besar untuk diproses di HP. Perkecil dulu di aplikasi galeri, lalu pilih lagi.',
   'error.unsupported.jpeg-cmyk': 'Foto ini memakai warna khusus percetakan yang belum bisa dibaca. Simpan ulang sebagai JPG biasa atau PNG, lalu pilih lagi.',
   'error.unsupported.signed-or-pdfa': 'PDF ini bertanda tangan digital atau berformat arsip. Memperkecilnya akan merusak tanda tangan atau format arsipnya. Minta file tanpa tanda tangan dari pengirimnya, atau tanyakan ke portal apakah file asli boleh diunggah.',
   'error.verify-failed': 'Hasilnya tidak lolos pemeriksaan ulang, jadi tidak ditawarkan. File asli tidak berubah. Coba lagi dengan pilihan lain.',
@@ -126,6 +126,7 @@ export const id = {
   'note.below-preferred-quality': 'Gambar dikompres kuat dan bisa tampak kasar. Periksa dulu sebelum mengunggah.',
   'note.resized': 'Gambar diperkecil, jadi detail halus berkurang saat diperbesar.',
   'note.maybe-truncated': 'Foto ini mungkin tidak lengkap. Periksa bagian bawahnya sebelum mengunggah.',
+  'note.opened-smaller': 'Foto ini sangat besar (lebih dari 50 megapiksel), jadi dibuka dalam ukuran sekitar 16 megapiksel. Hasilnya tetap tajam untuk dikirim ke portal.',
   'note.text-lost': 'Teks tidak bisa lagi disalin dan dibaca sistem lamaran kerja. Jangan dipakai untuk CV atau lamaran.',
   'note.photos-only': 'Hanya gambar yang diubah warnanya. Tulisan tetap seperti aslinya.',
 

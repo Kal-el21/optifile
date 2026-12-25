@@ -109,7 +109,7 @@ export const en: Record<keyof typeof id, string> = {
   'error.corrupt': 'This file is damaged or incomplete, so it cannot be opened. Download or save it again, then pick it again.',
   'error.encrypted': 'This PDF is locked with a password. Unlock it in a PDF app first, then pick it again.',
   'error.unsupported': 'File type not supported yet. Pick a PDF, JPG, PNG, WebP, AVIF, or HEIC photo.',
-  'error.unsupported.too-large': 'This photo is too large to process on a phone (over 50 megapixels). Shrink it in your gallery app first, then pick it again.',
+  'error.unsupported.too-large': 'This photo is too large to process on a phone. Shrink it in your gallery app first, then pick it again.',
   'error.unsupported.jpeg-cmyk': 'This photo uses print-shop colors that cannot be read yet. Save it again as a regular JPG or PNG, then pick it again.',
   'error.unsupported.signed-or-pdfa': 'This PDF has a digital signature or is an archive PDF. Shrinking it would break the signature or archive format. Ask the sender for an unsigned copy, or ask the portal whether you can upload the original file.',
   'error.verify-failed': 'The result failed the final check, so it is not offered. Your original file is unchanged. Try again with another option.',
@@ -128,6 +128,7 @@ export const en: Record<keyof typeof id, string> = {
   'note.below-preferred-quality': 'Images were compressed hard and may look rough. Check before uploading.',
   'note.resized': 'Images were scaled down, so fine detail is lost when zoomed in.',
   'note.maybe-truncated': 'This photo may be incomplete. Check the bottom of it before uploading.',
+  'note.opened-smaller': 'This photo is very large (over 50 megapixels), so it was opened at about 16 megapixels. The result is still sharp enough for a portal.',
   'note.text-lost': 'The text can no longer be copied or read by job application systems. Do not use it for a CV or job application.',
   'note.photos-only': 'Only the images changed color. The text stays as it was.',
 

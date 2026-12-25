@@ -25,6 +25,13 @@ export const OUTPUT_SUFFIX = '-kecil'
 // Batas piksel satu render halaman (~64 MB RGBA): halaman besar (A0, MediaBox raksasa) dirender di bawah dpi yang diminta
 export const MAX_RENDER_PIXELS = 16_000_000
 
-// Batas piksel satu foto yang di-decode (~200 MB RGBA); lebih dari ini ditolak 'too-large' sebelum decode.
+// Batas piksel satu foto yang di-decode ukuran penuh (~200 MB RGBA).
 // Jalur browser memuncak sekitar 2x RGBA (canvas + hasil getImageData; bitmap dilepas sesudah digambar).
 export const MAX_DECODE_PIXELS = 50_000_000
+// JPEG baseline di atas MAX_DECODE_PIXELS dibuka browser langsung mengecil ke ukuran ini (~64 MB RGBA); target
+// portal tidak butuh lebih. PNG, WebP, JPEG progresif, atau browser yang tidak bisa (jSquash tidak punya decode
+// berskala) ditolak 'too-large'.
+export const REDUCED_DECODE_PIXELS = 16_000_000
+// Di atas ini ditolak sebelum dibuka. Chromium tetap men-decode ukuran penuh walau diminta resize (diukur: JPG
+// 108 MP memuncak ~0,7 GB, setara foto 50 MP di jalur penuh), jadi mode 108 MP diterima dan 200 MP (~1,2 GB) ditolak.
+export const MAX_SOURCE_PIXELS = 110_000_000

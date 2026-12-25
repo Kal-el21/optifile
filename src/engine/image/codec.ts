@@ -6,7 +6,7 @@ import decodeWebp from '@jsquash/webp/decode.js'
 import encodeWebp from '@jsquash/webp/encode.js'
 import decodeAvif from '@jsquash/avif/decode.js'
 import encodeAvif from '@jsquash/avif/encode.js'
-import { MAX_DECODE_PIXELS } from '../config'
+import { MAX_DECODE_PIXELS, MAX_SOURCE_PIXELS, REDUCED_DECODE_PIXELS } from '../config'
 import { sniff } from '../sniff'
 import { EngineError, type RawImage } from '../types'
 
@@ -41,6 +41,23 @@ export function readExifOrientation(jpeg: Uint8Array): Orientation {
     }
   }
   return 1
+}
+
+// Hanya JPEG sekuensial Huffman (SOF0/SOF1) yang scan pertamanya memuat semua komponen bisa di-decode berskala
+// tanpa menyimpan koefisien ukuran penuh. libjpeg memutuskan mode multi-scan dari SOS pertama; progresif,
+// lossless, aritmetika, dan multi-scan semuanya menyangga seluruh gambar.
+function isSingleScanBaseline(jpeg: Uint8Array): boolean {
+  let nf = 0
+  let q = 2
+  for (const { marker, start, end } of jpegSegments(jpeg)) {
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (marker !== 0xc0 && marker !== 0xc1) return false
+      nf = jpeg[start + 5]
+    }
+    q = end
+  }
+  while (jpeg[q] === 0xff && jpeg[q + 1] === 0xff) q++
+  return nf > 0 && jpeg[q] === 0xff && jpeg[q + 1] === 0xda && jpeg[q + 4] === nf
 }
 
 // JPEG 4 komponen (CMYK/YCCK) tidak bisa diubah ke RGB oleh decoder; mozjpeg melempar objek tanpa pesan,
@@ -265,15 +282,19 @@ function decodeHeic(bytes: Uint8Array): Promise<RawImage> {
 // diterapkan browser. null = tidak tersedia (Node, WebKit tanpa OffscreenCanvas), browser tidak dipercaya
 // (lihat browserTrusted), format ditolak browser (mis. AVIF di Safari lama), atau galat lain sesudah bitmap
 // jadi (mis. memori canvas); jSquash lalu dipakai sebagai cadangan. Hanya 'too-large' yang diteruskan.
-async function decodeInBrowser(bytes: Uint8Array, kind: string): Promise<RawImage | null> {
+// size: buka langsung pada ukuran ini (sesudah orientasi EXIF); untuk JPEG baseline browser men-decode berskala.
+async function decodeInBrowser(bytes: Uint8Array, kind: string, size?: { width: number; height: number }): Promise<RawImage | null> {
   if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return null
-  return (await browserTrusted()) ? drawInBrowser(bytes, kind) : null
+  return (await browserTrusted()) ? drawInBrowser(bytes, kind, size) : null
 }
 
-async function drawInBrowser(bytes: Uint8Array, kind: string): Promise<RawImage | null> {
+async function drawInBrowser(bytes: Uint8Array, kind: string, size?: { width: number; height: number }): Promise<RawImage | null> {
   let bmp: ImageBitmap
   try {
-    bmp = await createImageBitmap(new Blob([bytes as BlobPart], { type: `image/${kind}` }), { colorSpaceConversion: 'default', imageOrientation: 'from-image' })
+    bmp = await createImageBitmap(new Blob([bytes as BlobPart], { type: `image/${kind}` }), {
+      colorSpaceConversion: 'default', imageOrientation: 'from-image',
+      ...(size && { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' as const }),
+    })
   } catch {
     return null
   }
@@ -296,6 +317,12 @@ async function drawInBrowser(bytes: Uint8Array, kind: string): Promise<RawImage 
   }
 }
 
+// Foto di atas MAX_DECODE_PIXELS yang dibuka mengecil: piksel hasil lebih sedikit dari ukuran di kepala file.
+export function openedSmaller(bytes: Uint8Array, img: RawImage): boolean {
+  const s = readImageSize(bytes)
+  return !!s && img.width * img.height < s.width * s.height
+}
+
 export const sameRaw = (a: RawImage, b: RawImage) =>
   a.width === b.width && a.height === b.height && a.data.length === b.data.length && a.data.every((v, i) => v === b.data[i])
 
@@ -314,9 +341,18 @@ function browserTrusted(): Promise<boolean> {
 export async function decodeImage(bytes: Uint8Array): Promise<RawImage> {
   const kind = sniff(bytes)
   if (kind === null || kind === 'pdf') throw new EngineError('unsupported')
-  checkPixels(readImageSize(bytes))
+  const size = readImageSize(bytes)
+  if (size && size.width * size.height > MAX_SOURCE_PIXELS) throw new EngineError('unsupported', 'too-large')
   try {
     if (kind === 'jpeg' && isFourComponentJpeg(bytes)) throw new EngineError('unsupported', 'jpeg-cmyk')
+    if (size && size.width * size.height > MAX_DECODE_PIXELS) {
+      // Hanya JPEG baseline satu scan yang bisa dibuka berskala (DCT diperkecil saat decode). PNG, WebP, dan JPEG
+      // lainnya tetap di-decode penuh di dalam browser walau diminta resize, jadi ditolak sebelum dibuka.
+      const scalable = kind === 'jpeg' && isSingleScanBaseline(bytes) && looksComplete(bytes, kind)
+      const img = scalable && (await decodeInBrowser(bytes, kind, reducedSize(size, readExifOrientation(bytes) >= 5)))
+      if (!img) throw new EngineError('unsupported', 'too-large')
+      return img
+    }
     const img = (kind !== 'heic' && looksComplete(bytes, kind) && (await decodeInBrowser(bytes, kind))) || (await decodeWithLibs(bytes, kind))
     checkPixels(img) // HEIC dan AVIF: ukuran baru diketahui sesudah decode
     return img
@@ -324,6 +360,13 @@ export async function decodeImage(bytes: Uint8Array): Promise<RawImage> {
     if (e instanceof EngineError) throw e
     throw new EngineError('corrupt', e instanceof Error ? e.message : undefined)
   }
+}
+
+// Ukuran sesudah orientasi (swap untuk putaran 90 derajat), diperkecil sampai <= REDUCED_DECODE_PIXELS, rasio tetap.
+function reducedSize({ width, height }: { width: number; height: number }, swap: boolean) {
+  const s = Math.sqrt(REDUCED_DECODE_PIXELS / (width * height))
+  const [w, h] = swap ? [height, width] : [width, height]
+  return { width: Math.max(1, Math.floor(w * s)), height: Math.max(1, Math.floor(h * s)) }
 }
 
 async function decodeWithLibs(bytes: Uint8Array, kind: 'jpeg' | 'png' | 'webp' | 'avif' | 'heic'): Promise<RawImage> {

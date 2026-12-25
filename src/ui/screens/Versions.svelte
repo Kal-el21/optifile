@@ -62,7 +62,7 @@
   {:else}
     <h1 class="intro" tabindex="-1">{t('versions.intro', { target: fmt(target) })}</h1>
   {/if}
-  <ResultNotes notes={list.flatMap((i) => r.candidates[i].notes)} only={['maybe-truncated', 'alpha-flattened']} skipped={r.skipped} />
+  <ResultNotes notes={list.flatMap((i) => r.candidates[i].notes)} only={['maybe-truncated', 'alpha-flattened', 'opened-smaller']} skipped={r.skipped} />
   {#if forcedOnly && r.smallestReadableBytes}
     <VersionCard kind="gray" title={t('card.readableName')} bytes={r.smallestReadableBytes} limitBytes={target} notes={[]} forced={false} readable />
   {/if}
