@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- CSP sama dengan index.html: mesin diukur di bawah aturan yang sama, dan tidak ada request ke origin lain. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Optifile ukur kecepatan</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; margin: 1rem; max-width: 40rem; }
+      button { font: inherit; padding: 0.6rem 1rem; margin: 0.25rem 0.5rem 0.25rem 0; }
+      table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+      td, th { border-bottom: 1px solid #8884; padding: 0.3rem; text-align: left; vertical-align: top; }
+      textarea { width: 100%; height: 14rem; font: 0.8rem/1.4 monospace; box-sizing: border-box; }
+    </style>
+  </head>
+  <body>
+    <h1>Ukur kecepatan</h1>
+    <p>Berkas uji dibuat di HP ini sendiri. Tidak ada dokumen asli yang dipakai atau dikirim.</p>
+    <table id="info"></table>
+    <p>
+      <button id="mulai" type="button">Mulai ukur</button>
+      <button id="batal" type="button" disabled>Batal</button>
+    </p>
+    <p id="status" role="status"></p>
+    <table>
+      <thead><tr><th>Langkah</th><th>Waktu</th><th>Hasil</th><th>Versi</th><th>Memori puncak</th></tr></thead>
+      <tbody id="hasil"></tbody>
+    </table>
+    <h2>Ringkasan</h2>
+    <textarea id="ringkasan" readonly></textarea>
+    <p><button id="salin" type="button">Salin hasil</button> <span id="salin-status" role="status"></span></p>
+    <script type="module" src="./bench.ts"></script>
+  </body>
+</html>
