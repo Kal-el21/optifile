@@ -43,10 +43,21 @@ export function readExifOrientation(jpeg: Uint8Array): Orientation {
   return 1
 }
 
-// SOF2/6/10/14: JPEG progresif, koefisien seluruh gambar disimpan ukuran penuh selama decode.
-function isProgressiveJpeg(jpeg: Uint8Array): boolean {
-  for (const { marker } of jpegSegments(jpeg)) if (marker === 0xc2 || marker === 0xc6 || marker === 0xca || marker === 0xce) return true
-  return false
+// Hanya JPEG sekuensial Huffman (SOF0/SOF1) yang scan pertamanya memuat semua komponen bisa di-decode berskala
+// tanpa menyimpan koefisien ukuran penuh. libjpeg memutuskan mode multi-scan dari SOS pertama; progresif,
+// lossless, aritmetika, dan multi-scan semuanya menyangga seluruh gambar.
+function isSingleScanBaseline(jpeg: Uint8Array): boolean {
+  let nf = 0
+  let q = 2
+  for (const { marker, start, end } of jpegSegments(jpeg)) {
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (marker !== 0xc0 && marker !== 0xc1) return false
+      nf = jpeg[start + 5]
+    }
+    q = end
+  }
+  while (jpeg[q] === 0xff && jpeg[q + 1] === 0xff) q++
+  return nf > 0 && jpeg[q] === 0xff && jpeg[q + 1] === 0xda && jpeg[q + 4] === nf
 }
 
 // JPEG 4 komponen (CMYK/YCCK) tidak bisa diubah ke RGB oleh decoder; mozjpeg melempar objek tanpa pesan,
@@ -329,9 +340,9 @@ export async function decodeImage(bytes: Uint8Array): Promise<RawImage> {
   try {
     if (kind === 'jpeg' && isFourComponentJpeg(bytes)) throw new EngineError('unsupported', 'jpeg-cmyk')
     if (size && size.width * size.height > MAX_DECODE_PIXELS) {
-      // Hanya JPEG baseline yang bisa dibuka berskala (DCT diperkecil saat decode). PNG, WebP, dan JPEG progresif
-      // tetap di-decode penuh di dalam browser walau diminta resize, jadi ditolak sebelum dibuka.
-      const scalable = kind === 'jpeg' && !isProgressiveJpeg(bytes) && looksComplete(bytes, kind)
+      // Hanya JPEG baseline satu scan yang bisa dibuka berskala (DCT diperkecil saat decode). PNG, WebP, dan JPEG
+      // lainnya tetap di-decode penuh di dalam browser walau diminta resize, jadi ditolak sebelum dibuka.
+      const scalable = kind === 'jpeg' && isSingleScanBaseline(bytes) && looksComplete(bytes, kind)
       const img = scalable && (await decodeInBrowser(bytes, kind, reducedSize(size, readExifOrientation(bytes) >= 5)))
       if (!img) throw new EngineError('unsupported', 'too-large')
       return img

@@ -84,11 +84,11 @@ it('browser normal -> jalur browser dipakai sesudah probe', async () => {
 })
 
 // Header JPEG dengan data gambar 1 byte (cukup untuk lolos cek kelengkapan); exif = orientasi EXIF (big-endian) di segmen APP1.
-function headerJpeg(w: number, h: number, exif?: number, sof = 0xc0) {
+function headerJpeg(w: number, h: number, exif?: number, sof = 0xc0, multiScan = false) {
   const app1 = exif
     ? [0xff, 0xe1, 0, 34, ...[...'Exif'].map((c) => c.charCodeAt(0)), 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, exif, 0, 0, 0, 0, 0, 0]
     : []
-  return Uint8Array.from([0xff, 0xd8, ...app1, 0xff, sof, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 0x3f, 0, 0, 0xff, 0xd9])
+  return Uint8Array.from([0xff, 0xd8, ...app1, 0xff, sof, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, ...(multiScan ? [0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0] : [0xff, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 0x3f, 0]), 0, 0xff, 0xd9])
 }
 
 it('foto 108 MP dibuka langsung mengecil lewat browser, tidak ditolak', async () => {
@@ -135,5 +135,23 @@ it('JPEG progresif di atas 50 MP tetap ditolak tanpa dibuka browser', async () =
   const { decodeImage } = await load()
   const err = await decodeImage(headerJpeg(12000, 9000, undefined, 0xc2)).catch((e) => e)
   expect(err).toMatchObject({ code: 'unsupported', message: 'too-large' })
+  expect(log.opts.filter((o) => o?.resizeWidth)).toHaveLength(0)
+})
+
+it('JPEG baseline multi-scan (scan pertama tidak memuat semua komponen) di atas 50 MP tetap ditolak', async () => {
+  const log = fakeBrowser('ok')
+  const { decodeImage } = await load()
+  const err = await decodeImage(headerJpeg(12000, 9000, undefined, 0xc0, true)).catch((e) => e)
+  expect(err).toMatchObject({ code: 'unsupported', message: 'too-large' })
+  expect(log.opts.filter((o) => o?.resizeWidth)).toHaveLength(0)
+})
+
+it('JPEG lossless/aritmetika (SOF3, SOF9) di atas 50 MP tetap ditolak', async () => {
+  const log = fakeBrowser('ok')
+  const { decodeImage } = await load()
+  for (const sof of [0xc3, 0xc9]) {
+    const err = await decodeImage(headerJpeg(12000, 9000, undefined, sof)).catch((e) => e)
+    expect(err).toMatchObject({ code: 'unsupported', message: 'too-large' })
+  }
   expect(log.opts.filter((o) => o?.resizeWidth)).toHaveLength(0)
 })
