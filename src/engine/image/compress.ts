@@ -104,9 +104,13 @@ async function tileBpp(img: RawImage, out: Out): Promise<number> {
 
 // JPEG/WebP tanpa penanda akhir yang utuh bisa jadi terpotong (bagian bawah abu-abu) atau memang ditulis begitu
 // oleh kamera. Tetap diproses kalau decoder sanggup; catatan ini membuat tampilan meminta pengguna memeriksa gambarnya.
-const truncatedNote = (bytes: Uint8Array): Note[] => {
+// Foto raksasa yang dibuka mengecil juga diberi tahu, karena resolusinya turun walau pengguna tidak memintanya.
+const fileNotes = (bytes: Uint8Array, img: RawImage): Note[] => {
   const k = sniff(bytes)
-  return (k === 'jpeg' || k === 'webp') && !looksComplete(bytes, k) ? ['maybe-truncated'] : []
+  return [
+    ...((k === 'jpeg' || k === 'webp') && !looksComplete(bytes, k) ? ['maybe-truncated' as const] : []),
+    ...(openedSmaller(bytes, img) ? ['opened-smaller' as const] : []),
+  ]
 }
 
 export async function compressImage(
@@ -117,7 +121,7 @@ export async function compressImage(
   if (!Number.isFinite(max) || max <= 0) throw new EngineError('unsupported', 'targetBytes tidak valid')
   const out = opts.output ?? 'jpeg'
   let img = await decodeImage(bytes)
-  const baseNotes: Note[] = [...truncatedNote(bytes), ...(openedSmaller(bytes, img) ? ['opened-smaller' as const] : [])]
+  const baseNotes = fileNotes(bytes, img)
   if (out === 'jpeg' && hasAlpha(img)) (img = flattenAlpha(img)), baseNotes.push('alpha-flattened')
   // 'not-smaller': hasil tetap encode ulang (metadata hilang), tapi tidak lebih kecil dari file asli.
   const make = (kind: CandidateKind, f: Found, forced = false): Candidate => ({
@@ -209,7 +213,7 @@ export async function convertImage(
   quality = AUTO_JPEG_QUALITY,
 ): Promise<{ bytes: Uint8Array; notes: Note[] }> {
   let img = await decodeImage(bytes)
-  const notes: Note[] = [...truncatedNote(bytes), ...(openedSmaller(bytes, img) ? ['opened-smaller' as const] : [])]
+  const notes = fileNotes(bytes, img)
   if (to === 'jpeg' && hasAlpha(img)) (img = flattenAlpha(img)), notes.push('alpha-flattened')
   return { bytes: await encodeImage(img, to, quality), notes }
 }
