@@ -28,8 +28,9 @@ export const MAX_RENDER_PIXELS = 16_000_000
 // Batas piksel satu foto yang di-decode ukuran penuh (~200 MB RGBA).
 // Jalur browser memuncak sekitar 2x RGBA (canvas + hasil getImageData; bitmap dilepas sesudah digambar).
 export const MAX_DECODE_PIXELS = 50_000_000
-// Foto di atas MAX_DECODE_PIXELS dibuka browser langsung mengecil ke ukuran ini (~64 MB RGBA); target portal
-// tidak butuh lebih. Kalau browser tidak bisa (jSquash tidak punya decode berskala), foto ditolak 'too-large'.
+// JPEG baseline di atas MAX_DECODE_PIXELS dibuka browser langsung mengecil ke ukuran ini (~64 MB RGBA); target
+// portal tidak butuh lebih. PNG, WebP, JPEG progresif, atau browser yang tidak bisa (jSquash tidak punya decode
+// berskala) ditolak 'too-large'.
 export const REDUCED_DECODE_PIXELS = 16_000_000
 // Di atas ini ditolak sebelum dibuka sama sekali (kamera HP terbesar 200 MP), penjaga file raksasa buatan.
 export const MAX_SOURCE_PIXELS = 250_000_000

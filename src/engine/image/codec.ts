@@ -43,6 +43,12 @@ export function readExifOrientation(jpeg: Uint8Array): Orientation {
   return 1
 }
 
+// SOF2/6/10/14: JPEG progresif, koefisien seluruh gambar disimpan ukuran penuh selama decode.
+function isProgressiveJpeg(jpeg: Uint8Array): boolean {
+  for (const { marker } of jpegSegments(jpeg)) if (marker === 0xc2 || marker === 0xc6 || marker === 0xca || marker === 0xce) return true
+  return false
+}
+
 // JPEG 4 komponen (CMYK/YCCK) tidak bisa diubah ke RGB oleh decoder; mozjpeg melempar objek tanpa pesan,
 // jadi dikenali dari header SOF.
 function isFourComponentJpeg(jpeg: Uint8Array): boolean {
@@ -265,7 +271,7 @@ function decodeHeic(bytes: Uint8Array): Promise<RawImage> {
 // diterapkan browser. null = tidak tersedia (Node, WebKit tanpa OffscreenCanvas), browser tidak dipercaya
 // (lihat browserTrusted), format ditolak browser (mis. AVIF di Safari lama), atau galat lain sesudah bitmap
 // jadi (mis. memori canvas); jSquash lalu dipakai sebagai cadangan. Hanya 'too-large' yang diteruskan.
-// size: buka langsung pada ukuran ini (sesudah orientasi EXIF), supaya foto raksasa tidak pernah utuh di memori.
+// size: buka langsung pada ukuran ini (sesudah orientasi EXIF); untuk JPEG baseline browser men-decode berskala.
 async function decodeInBrowser(bytes: Uint8Array, kind: string, size?: { width: number; height: number }): Promise<RawImage | null> {
   if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return null
   return (await browserTrusted()) ? drawInBrowser(bytes, kind, size) : null
@@ -323,7 +329,10 @@ export async function decodeImage(bytes: Uint8Array): Promise<RawImage> {
   try {
     if (kind === 'jpeg' && isFourComponentJpeg(bytes)) throw new EngineError('unsupported', 'jpeg-cmyk')
     if (size && size.width * size.height > MAX_DECODE_PIXELS) {
-      const img = kind !== 'heic' && looksComplete(bytes, kind) && (await decodeInBrowser(bytes, kind, reducedSize(size, kind === 'jpeg' && readExifOrientation(bytes) >= 5)))
+      // Hanya JPEG baseline yang bisa dibuka berskala (DCT diperkecil saat decode). PNG, WebP, dan JPEG progresif
+      // tetap di-decode penuh di dalam browser walau diminta resize, jadi ditolak sebelum dibuka.
+      const scalable = kind === 'jpeg' && !isProgressiveJpeg(bytes) && looksComplete(bytes, kind)
+      const img = scalable && (await decodeInBrowser(bytes, kind, reducedSize(size, readExifOrientation(bytes) >= 5)))
       if (!img) throw new EngineError('unsupported', 'too-large')
       return img
     }
