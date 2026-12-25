@@ -177,6 +177,25 @@ test('orientasi EXIF 6 diputar tepat sekali', async () => {
   expect(dims).toEqual([300, 400])
 })
 
+test('foto di atas 50 MP dibuka mengecil, tidak ditolak', async ({ browserName }) => {
+  test.skip(browserName === 'webkit' && !canRenderPdf, 'browser tanpa OffscreenCanvas')
+  const r = await page.evaluate(async () => {
+    // 8000x6500 = 52 MP, dibuat langsung di browser supaya tidak ada berkas besar di repo
+    const c = new OffscreenCanvas(8000, 6500)
+    const ctx = c.getContext('2d')!
+    ctx.fillStyle = '#3a6'
+    ctx.fillRect(0, 0, 8000, 6500)
+    const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.5 })).arrayBuffer())
+    c.width = c.height = 0
+    const out: any = await (window as any).engine.call('convertImage', bytes, 'jpeg')
+    const bmp = await createImageBitmap(new Blob([out.bytes as BlobPart], { type: 'image/jpeg' }))
+    return [bmp.width, bmp.height]
+  })
+  expect(r[0] * r[1]).toBeLessThanOrEqual(16_000_000)
+  expect(r[0] * r[1]).toBeGreaterThan(15_000_000)
+  expect(r[0] / r[1]).toBeCloseTo(8000 / 6500, 2)
+})
+
 test('tidak ada request ke origin lain', async () => {
   expect(requests.length).toBeGreaterThan(0)
   expect(requests.filter((u) => !u.startsWith(origin + '/'))).toEqual([])

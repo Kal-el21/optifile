@@ -6,7 +6,7 @@ import decodeWebp from '@jsquash/webp/decode.js'
 import encodeWebp from '@jsquash/webp/encode.js'
 import decodeAvif from '@jsquash/avif/decode.js'
 import encodeAvif from '@jsquash/avif/encode.js'
-import { MAX_DECODE_PIXELS } from '../config'
+import { MAX_DECODE_PIXELS, MAX_SOURCE_PIXELS, REDUCED_DECODE_PIXELS } from '../config'
 import { sniff } from '../sniff'
 import { EngineError, type RawImage } from '../types'
 
@@ -265,15 +265,19 @@ function decodeHeic(bytes: Uint8Array): Promise<RawImage> {
 // diterapkan browser. null = tidak tersedia (Node, WebKit tanpa OffscreenCanvas), browser tidak dipercaya
 // (lihat browserTrusted), format ditolak browser (mis. AVIF di Safari lama), atau galat lain sesudah bitmap
 // jadi (mis. memori canvas); jSquash lalu dipakai sebagai cadangan. Hanya 'too-large' yang diteruskan.
-async function decodeInBrowser(bytes: Uint8Array, kind: string): Promise<RawImage | null> {
+// size: buka langsung pada ukuran ini (sesudah orientasi EXIF), supaya foto raksasa tidak pernah utuh di memori.
+async function decodeInBrowser(bytes: Uint8Array, kind: string, size?: { width: number; height: number }): Promise<RawImage | null> {
   if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return null
-  return (await browserTrusted()) ? drawInBrowser(bytes, kind) : null
+  return (await browserTrusted()) ? drawInBrowser(bytes, kind, size) : null
 }
 
-async function drawInBrowser(bytes: Uint8Array, kind: string): Promise<RawImage | null> {
+async function drawInBrowser(bytes: Uint8Array, kind: string, size?: { width: number; height: number }): Promise<RawImage | null> {
   let bmp: ImageBitmap
   try {
-    bmp = await createImageBitmap(new Blob([bytes as BlobPart], { type: `image/${kind}` }), { colorSpaceConversion: 'default', imageOrientation: 'from-image' })
+    bmp = await createImageBitmap(new Blob([bytes as BlobPart], { type: `image/${kind}` }), {
+      colorSpaceConversion: 'default', imageOrientation: 'from-image',
+      ...(size && { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: 'high' as const }),
+    })
   } catch {
     return null
   }
@@ -314,9 +318,15 @@ function browserTrusted(): Promise<boolean> {
 export async function decodeImage(bytes: Uint8Array): Promise<RawImage> {
   const kind = sniff(bytes)
   if (kind === null || kind === 'pdf') throw new EngineError('unsupported')
-  checkPixels(readImageSize(bytes))
+  const size = readImageSize(bytes)
+  if (size && size.width * size.height > MAX_SOURCE_PIXELS) throw new EngineError('unsupported', 'too-large')
   try {
     if (kind === 'jpeg' && isFourComponentJpeg(bytes)) throw new EngineError('unsupported', 'jpeg-cmyk')
+    if (size && size.width * size.height > MAX_DECODE_PIXELS) {
+      const img = kind !== 'heic' && looksComplete(bytes, kind) && (await decodeInBrowser(bytes, kind, reducedSize(size, kind === 'jpeg' && readExifOrientation(bytes) >= 5)))
+      if (!img) throw new EngineError('unsupported', 'too-large')
+      return img
+    }
     const img = (kind !== 'heic' && looksComplete(bytes, kind) && (await decodeInBrowser(bytes, kind))) || (await decodeWithLibs(bytes, kind))
     checkPixels(img) // HEIC dan AVIF: ukuran baru diketahui sesudah decode
     return img
@@ -324,6 +334,13 @@ export async function decodeImage(bytes: Uint8Array): Promise<RawImage> {
     if (e instanceof EngineError) throw e
     throw new EngineError('corrupt', e instanceof Error ? e.message : undefined)
   }
+}
+
+// Ukuran sesudah orientasi (swap untuk putaran 90 derajat), diperkecil sampai <= REDUCED_DECODE_PIXELS, rasio tetap.
+function reducedSize({ width, height }: { width: number; height: number }, swap: boolean) {
+  const s = Math.sqrt(REDUCED_DECODE_PIXELS / (width * height))
+  const [w, h] = swap ? [height, width] : [width, height]
+  return { width: Math.max(1, Math.floor(w * s)), height: Math.max(1, Math.floor(h * s)) }
 }
 
 async function decodeWithLibs(bytes: Uint8Array, kind: 'jpeg' | 'png' | 'webp' | 'avif' | 'heic'): Promise<RawImage> {

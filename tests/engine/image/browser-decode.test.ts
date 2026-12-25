@@ -6,8 +6,16 @@ import { makePhoto } from '../../fixtures'
 // "Browser" palsu di Node: createImageBitmap men-decode PNG dengan jSquash, OffscreenCanvas menyalin pikselnya.
 // mode 'noise' meniru browser anti-fingerprinting (getImageData diacak); 'fail-read' meniru galat sesudah bitmap jadi.
 function fakeBrowser(mode: 'ok' | 'noise' | 'fail-read') {
-  const log = { bitmaps: [] as any[], canvases: [] as any[], reads: 0 }
-  vi.stubGlobal('createImageBitmap', async (blob: Blob) => {
+  const log = { bitmaps: [] as any[], canvases: [] as any[], reads: 0, opts: [] as any[] }
+  vi.stubGlobal('createImageBitmap', async (blob: Blob, opts: any) => {
+    log.opts.push(opts)
+    // JPEG palsu (hanya header): browser membuka langsung pada ukuran resize yang diminta, tidak pernah ukuran penuh
+    if (blob.type === 'image/jpeg') {
+      if (!opts?.resizeWidth || !opts?.resizeHeight) throw new Error('JPEG raksasa dibuka ukuran penuh')
+      const bmp = { width: opts.resizeWidth, height: opts.resizeHeight, data: new Uint8ClampedArray(opts.resizeWidth * opts.resizeHeight * 4), closed: false, close() { this.closed = true } }
+      log.bitmaps.push(bmp)
+      return bmp
+    }
     const img = await decodePng(await blob.arrayBuffer())
     const bmp = { width: img.width, height: img.height, data: img.data, closed: false, close() { this.closed = true } }
     log.bitmaps.push(bmp)
@@ -73,4 +81,39 @@ it('browser normal -> jalur browser dipakai sesudah probe', async () => {
   const { decodeImage } = await load()
   await decodeImage(png)
   expect(log.reads).toBe(2) // probe + foto
+})
+
+// Header JPEG dengan data gambar 1 byte (cukup untuk lolos cek kelengkapan); exif = orientasi EXIF (big-endian) di segmen APP1.
+function headerJpeg(w: number, h: number, exif?: number) {
+  const app1 = exif
+    ? [0xff, 0xe1, 0, 34, ...[...'Exif'].map((c) => c.charCodeAt(0)), 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, exif, 0, 0, 0, 0, 0, 0]
+    : []
+  return Uint8Array.from([0xff, 0xd8, ...app1, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 0x3f, 0, 0, 0xff, 0xd9])
+}
+
+it('foto 108 MP dibuka langsung mengecil lewat browser, tidak ditolak', async () => {
+  const log = fakeBrowser('ok')
+  const { decodeImage } = await load()
+  const { REDUCED_DECODE_PIXELS } = await import('../../../src/engine/config')
+  const img = await decodeImage(headerJpeg(12000, 9000))
+  expect(img.width * img.height).toBeLessThanOrEqual(REDUCED_DECODE_PIXELS)
+  expect(img.width * img.height).toBeGreaterThan(REDUCED_DECODE_PIXELS * 0.95)
+  expect(img.width / img.height).toBeCloseTo(4 / 3, 2)
+  expect(log.opts.at(-1)).toMatchObject({ resizeQuality: 'high', imageOrientation: 'from-image' })
+})
+
+it('foto besar berorientasi 90 derajat: ukuran resize mengikuti hasil putar', async () => {
+  fakeBrowser('ok')
+  const { decodeImage } = await load()
+  const img = await decodeImage(headerJpeg(12000, 9000, 6))
+  expect(img.height).toBeGreaterThan(img.width)
+  expect(img.height / img.width).toBeCloseTo(4 / 3, 2)
+})
+
+it('di atas batas mutlak tetap ditolak walau browser bisa mengecilkan', async () => {
+  const log = fakeBrowser('ok')
+  const { decodeImage } = await load()
+  const err = await decodeImage(headerJpeg(20000, 15000)).catch((e) => e)
+  expect(err).toMatchObject({ code: 'unsupported', message: 'too-large' })
+  expect(log.opts.filter((o) => o?.resizeWidth)).toHaveLength(0)
 })
