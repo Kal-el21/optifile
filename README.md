@@ -2,6 +2,8 @@
 
 Aplikasi web untuk memperkecil dan mengonversi dokumen (PDF, gambar) langsung di perangkat Anda. File tidak pernah diunggah ke server mana pun.
 
+Buka aplikasinya di **https://optifile.pages.dev**. Bisa langsung dipakai di browser, atau dipasang ke layar utama HP.
+
 ## Prinsip privasi
 
 - Tidak ada server: semua proses berjalan di browser.
