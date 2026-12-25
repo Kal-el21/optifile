@@ -26,7 +26,7 @@
   const lowQuality = $derived(forced || !readable || notes.includes('below-preferred-quality'))
   // Tidak ditulis ulang di kartu: kualitas rendah dan teks jadi gambar sudah disebut keterangan utama, "diperkecil"
   // sudah tersirat di keterangan versi, sedangkan catatan foto terpotong/transparan tampil sekali untuk seluruh layar.
-  const HIDDEN: Note[] = ['below-preferred-quality', 'text-lost', 'resized', 'maybe-truncated', 'alpha-flattened']
+  const HIDDEN: Note[] = ['below-preferred-quality', 'text-lost', 'resized', 'maybe-truncated', 'alpha-flattened', 'opened-smaller']
   // Catatan "q:NN" tidak ditampilkan
   const noteTexts = $derived(notes.flatMap((n) => {
     const k = HIDDEN.includes(n) ? null : noteKey(n)

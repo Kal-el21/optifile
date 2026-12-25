@@ -2,7 +2,7 @@ import { AUTO_JPEG_QUALITY, IMAGE_MIN_SHORT_SIDE_PX, MIN_JPEG_QUALITY, PREFERRED
 import { readCodes, sameCodes } from '../codes'
 import { EngineError, type Candidate, type CandidateKind, type Note, type RawImage } from '../types'
 import { sniff } from '../sniff'
-import { decodeImage, encodeImage, looksComplete, stripMetadata } from './codec'
+import { decodeImage, encodeImage, looksComplete, openedSmaller, stripMetadata } from './codec'
 import { flattenAlpha, hasAlpha, looksLikePhonePhoto, resize, toBlackWhite, toGray, whitenBackground } from './ops'
 
 const MAX_Q = 90
@@ -117,7 +117,7 @@ export async function compressImage(
   if (!Number.isFinite(max) || max <= 0) throw new EngineError('unsupported', 'targetBytes tidak valid')
   const out = opts.output ?? 'jpeg'
   let img = await decodeImage(bytes)
-  const baseNotes: Note[] = truncatedNote(bytes)
+  const baseNotes: Note[] = [...truncatedNote(bytes), ...(openedSmaller(bytes, img) ? ['opened-smaller' as const] : [])]
   if (out === 'jpeg' && hasAlpha(img)) (img = flattenAlpha(img)), baseNotes.push('alpha-flattened')
   // 'not-smaller': hasil tetap encode ulang (metadata hilang), tapi tidak lebih kecil dari file asli.
   const make = (kind: CandidateKind, f: Found, forced = false): Candidate => ({
@@ -209,7 +209,7 @@ export async function convertImage(
   quality = AUTO_JPEG_QUALITY,
 ): Promise<{ bytes: Uint8Array; notes: Note[] }> {
   let img = await decodeImage(bytes)
-  const notes: Note[] = truncatedNote(bytes)
+  const notes: Note[] = [...truncatedNote(bytes), ...(openedSmaller(bytes, img) ? ['opened-smaller' as const] : [])]
   if (to === 'jpeg' && hasAlpha(img)) (img = flattenAlpha(img)), notes.push('alpha-flattened')
   return { bytes: await encodeImage(img, to, quality), notes }
 }

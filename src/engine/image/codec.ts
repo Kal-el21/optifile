@@ -317,6 +317,12 @@ async function drawInBrowser(bytes: Uint8Array, kind: string, size?: { width: nu
   }
 }
 
+// Foto di atas MAX_DECODE_PIXELS yang dibuka mengecil: piksel hasil lebih sedikit dari ukuran di kepala file.
+export function openedSmaller(bytes: Uint8Array, img: RawImage): boolean {
+  const s = readImageSize(bytes)
+  return !!s && img.width * img.height < s.width * s.height
+}
+
 export const sameRaw = (a: RawImage, b: RawImage) =>
   a.width === b.width && a.height === b.height && a.data.length === b.data.length && a.data.every((v, i) => v === b.data[i])
 

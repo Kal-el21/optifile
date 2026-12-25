@@ -32,5 +32,6 @@ export const MAX_DECODE_PIXELS = 50_000_000
 // portal tidak butuh lebih. PNG, WebP, JPEG progresif, atau browser yang tidak bisa (jSquash tidak punya decode
 // berskala) ditolak 'too-large'.
 export const REDUCED_DECODE_PIXELS = 16_000_000
-// Di atas ini ditolak sebelum dibuka sama sekali (kamera HP terbesar 200 MP), penjaga file raksasa buatan.
-export const MAX_SOURCE_PIXELS = 250_000_000
+// Di atas ini ditolak sebelum dibuka. Chromium tetap men-decode ukuran penuh walau diminta resize (diukur: JPG
+// 108 MP memuncak ~0,7 GB, setara foto 50 MP di jalur penuh), jadi mode 108 MP diterima dan 200 MP (~1,2 GB) ditolak.
+export const MAX_SOURCE_PIXELS = 110_000_000

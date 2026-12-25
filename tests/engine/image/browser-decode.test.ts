@@ -110,10 +110,10 @@ it('foto besar berorientasi 90 derajat: ukuran resize mengikuti hasil putar', as
   expect(img.height / img.width).toBeCloseTo(4 / 3, 2)
 })
 
-it('di atas batas mutlak tetap ditolak walau browser bisa mengecilkan', async () => {
+it('foto 200 MP tetap ditolak walau browser bisa mengecilkan (Chromium tetap men-decode ukuran penuh)', async () => {
   const log = fakeBrowser('ok')
   const { decodeImage } = await load()
-  const err = await decodeImage(headerJpeg(20000, 15000)).catch((e) => e)
+  const err = await decodeImage(headerJpeg(16320, 12240)).catch((e) => e)
   expect(err).toMatchObject({ code: 'unsupported', message: 'too-large' })
   expect(log.opts.filter((o) => o?.resizeWidth)).toHaveLength(0)
 })
@@ -155,3 +155,13 @@ it('JPEG lossless/aritmetika (SOF3, SOF9) di atas 50 MP tetap ditolak', async ()
   }
   expect(log.opts.filter((o) => o?.resizeWidth)).toHaveLength(0)
 })
+
+it('ubah format foto 108 MP memberi catatan opened-smaller, foto biasa tidak', async () => {
+  fakeBrowser('ok')
+  await load()
+  const { convertImage } = await import('../../../src/engine/image/compress')
+  const big = await convertImage(headerJpeg(12000, 9000), 'jpeg')
+  expect(big.notes).toContain('opened-smaller')
+  const small = await convertImage(await encodeImage(makePhoto(40, 30), 'png'), 'jpeg')
+  expect(small.notes).not.toContain('opened-smaller')
+}, 60_000)

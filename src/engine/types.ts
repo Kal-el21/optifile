@@ -18,7 +18,7 @@ export type FileKind = 'jpeg' | 'png' | 'webp' | 'heic' | 'avif' | 'pdf'
 export type CandidateKind = 'auto' | 'color' | 'gray' | 'bw' | 'whitened' | 'rasterized'
 // Kode catatan kandidat. Tampilan wajib menerjemahkan setiap kode; "q:NN" adalah data (kualitas JPEG).
 export const NOTE_CODES = [
-  'alpha-flattened', 'not-smaller', 'codes-kept-original', 'below-preferred-quality', 'resized', 'maybe-truncated', 'photos-only', 'text-lost',
+  'alpha-flattened', 'not-smaller', 'codes-kept-original', 'below-preferred-quality', 'resized', 'maybe-truncated', 'photos-only', 'text-lost', 'opened-smaller',
 ] as const
 export type NoteCode = (typeof NOTE_CODES)[number]
 export type Note = NoteCode | `q:${number}`
