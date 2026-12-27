@@ -112,6 +112,8 @@ export const id = {
   'error.unsupported.jpeg-cmyk': 'Foto ini memakai warna khusus percetakan yang belum bisa dibaca. Simpan ulang sebagai JPG biasa atau PNG, lalu pilih lagi.',
   'error.unsupported.signed-or-pdfa': 'PDF ini bertanda tangan digital atau berformat arsip. Memperkecilnya akan merusak tanda tangan atau format arsipnya. Minta file tanpa tanda tangan dari pengirimnya, atau tanyakan ke portal apakah file asli boleh diunggah.',
   'error.verify-failed': 'Hasilnya tidak lolos pemeriksaan ulang, jadi tidak ditawarkan. File asli tidak berubah. Coba lagi dengan pilihan lain.',
+  'error.memory': 'Memori HP tidak cukup untuk file ini. Tutup aplikasi lain, atau coba file yang lebih kecil.',
+  'error.engine-load': 'Bagian aplikasi gagal dimuat. Periksa koneksi internet, lalu muat ulang halaman.',
   'error.internal': 'Proses berhenti di tengah jalan, mungkin memori HP penuh. Tutup aplikasi lain, lalu coba lagi.',
 
   'skip.bilevel': 'gambar hitam-putih yang sudah hemat',

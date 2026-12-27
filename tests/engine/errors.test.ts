@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest'
+import { EngineError, toEngineError } from '../../src/engine/types'
+
+// Galat dari library dipilah: memori habis dan mesin gagal dimuat tidak boleh tampil sebagai "file rusak".
+describe('toEngineError', () => {
+  const code = (e: unknown) => toEngineError(e).code
+
+  it('memori habis', () => {
+    expect(code(new RangeError('Array buffer allocation failed'))).toBe('memory')
+    expect(code(new Error('Out of memory'))).toBe('memory')
+    expect(code(new Error('Aborted(OOM). Build with -sASSERTIONS for more info.'))).toBe('memory')
+  })
+
+  it('mesin gagal dimuat', () => {
+    const compile = new Error('WebAssembly.instantiate(): expected magic word')
+    compile.name = 'CompileError'
+    expect(code(compile)).toBe('engine-load')
+    expect(code(new TypeError('Failed to fetch dynamically imported module: https://x/assets/a.js'))).toBe('engine-load')
+    expect(code(new TypeError('Importing a module script failed.'))).toBe('engine-load')
+    expect(code(new Error('Aborted(both async and sync fetching of the wasm failed)'))).toBe('engine-load')
+  })
+
+  it('selain itu tetap rusak, pesan asli disimpan', () => {
+    const e = toEngineError(new RangeError('Offset is outside the bounds of the DataView'))
+    expect(e.code).toBe('corrupt')
+    expect(e.message).toBe('Offset is outside the bounds of the DataView')
+    expect(code('bukan Error')).toBe('corrupt')
+  })
+
+  it('EngineError diteruskan apa adanya', () => {
+    const e = new EngineError('encrypted')
+    expect(toEngineError(e)).toBe(e)
+  })
+})

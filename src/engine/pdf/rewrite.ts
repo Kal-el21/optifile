@@ -4,7 +4,7 @@ import decodeJpeg from '@jsquash/jpeg/decode.js'
 import encodeJpeg from '@jsquash/jpeg/encode.js'
 import { ab, encodeImage, stripJpegSegments } from '../image/codec'
 import { luma } from '../image/ops'
-import { EngineError, type RawImage } from '../types'
+import { EngineError, toEngineError, type RawImage } from '../types'
 import type { ImageEntry } from './images'
 
 export type Replacement = { mode: 'jpeg-color' | 'jpeg-gray' | 'bilevel'; image: RawImage; quality?: number }
@@ -242,7 +242,7 @@ export async function loadDoc(bytes: Uint8Array): Promise<PDFDocument> {
     return await PDFDocument.load(bytes, { updateMetadata: false })
   } catch (e) {
     if (e instanceof EncryptedPDFError) throw new EngineError('encrypted')
-    throw new EngineError('corrupt', e instanceof Error ? e.message : undefined)
+    throw toEngineError(e)
   }
 }
 

@@ -1,7 +1,7 @@
 // RGBA, 4 byte per piksel
 export type RawImage = { data: Uint8ClampedArray; width: number; height: number }
 
-export type EngineErrorCode = 'corrupt' | 'encrypted' | 'unsupported' | 'verify-failed'
+export type EngineErrorCode = 'corrupt' | 'encrypted' | 'unsupported' | 'verify-failed' | 'memory' | 'engine-load'
 
 export class EngineError extends Error {
   code: EngineErrorCode
@@ -10,6 +10,19 @@ export class EngineError extends Error {
     this.name = 'EngineError'
     this.code = code
   }
+}
+
+// Galat library dipilah supaya "file rusak" hanya untuk file yang memang rusak. RangeError biasa (mis. offset
+// di luar DataView) sering berasal dari file terpotong, jadi hanya pesan alokasi yang dianggap memori habis.
+const MEMORY = /out of memory|allocation failed|cannot allocate|could not allocate|\bOOM\b/i
+const ENGINE_LOAD = /failed to fetch|load failed|networkerror|importing a module script failed|fetching of the wasm failed/i
+export function toEngineError(e: unknown): EngineError {
+  if (e instanceof EngineError) return e
+  const message = e instanceof Error ? e.message : undefined
+  const text = e instanceof Error ? `${e.name} ${e.message}` : ''
+  if (MEMORY.test(text)) return new EngineError('memory', message)
+  if (e instanceof Error && (e.name === 'CompileError' || e.name === 'LinkError' || ENGINE_LOAD.test(text))) return new EngineError('engine-load', message)
+  return new EngineError('corrupt', message)
 }
 
 export type FileKind = 'jpeg' | 'png' | 'webp' | 'heic' | 'avif' | 'pdf'

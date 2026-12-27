@@ -7,7 +7,7 @@ import type { id } from './id'
 const all = <T extends string>(r: Record<T, 0>) => Object.keys(r) as T[]
 
 export const CANDIDATE_KINDS = all<CandidateKind>({ auto: 0, color: 0, gray: 0, bw: 0, whitened: 0, rasterized: 0 })
-export const ERROR_CODES = all<EngineErrorCode | 'internal'>({ corrupt: 0, encrypted: 0, unsupported: 0, 'verify-failed': 0, internal: 0 })
+export const ERROR_CODES = all<EngineErrorCode | 'internal'>({ corrupt: 0, encrypted: 0, unsupported: 0, 'verify-failed': 0, memory: 0, 'engine-load': 0, internal: 0 })
 export const SKIP_REASONS = all<SkipReason>({
   bilevel: 0, small: 0, 'few-colors': 0, 'unsupported-colorspace': 0, 'unsupported-filter': 0, mask: 0,
 })
