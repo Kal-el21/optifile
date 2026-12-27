@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EngineError, toEngineError } from '../../src/engine/types'
+import { EngineError, failureKind, toEngineError } from '../../src/engine/types'
 
 // Galat dari library dipilah: memori habis dan mesin gagal dimuat tidak boleh tampil sebagai "file rusak".
 describe('toEngineError', () => {
@@ -9,6 +9,8 @@ describe('toEngineError', () => {
     expect(code(new RangeError('Array buffer allocation failed'))).toBe('memory')
     expect(code(new Error('Out of memory'))).toBe('memory')
     expect(code(new Error('Aborted(OOM). Build with -sASSERTIONS for more info.'))).toBe('memory')
+    expect(code(new Error('Aborted(Cannot enlarge memory arrays to size 123)'))).toBe('memory')
+    expect(code(new RangeError('Invalid array buffer length'))).toBe('memory')
   })
 
   it('mesin gagal dimuat', () => {
@@ -17,6 +19,7 @@ describe('toEngineError', () => {
     expect(code(compile)).toBe('engine-load')
     expect(code(new TypeError('Failed to fetch dynamically imported module: https://x/assets/a.js'))).toBe('engine-load')
     expect(code(new TypeError('Importing a module script failed.'))).toBe('engine-load')
+    expect(code(new TypeError('error loading dynamically imported module: https://x/a.js'))).toBe('engine-load')
     expect(code(new Error('Aborted(both async and sync fetching of the wasm failed)'))).toBe('engine-load')
   })
 
@@ -35,4 +38,11 @@ describe('toEngineError', () => {
     const e = new EngineError('encrypted')
     expect(toEngineError(e)).toBe(e)
   })
+})
+
+// Worker: galat di luar blok decode (mis. impor pdf.js gagal) dipilah; selain dua jenis ini tetap 'internal'.
+it('failureKind untuk Worker', () => {
+  expect(failureKind(new TypeError('Failed to fetch dynamically imported module: x'))).toBe('engine-load')
+  expect(failureKind(new RangeError('Array buffer allocation failed'))).toBe('memory')
+  expect(failureKind(new TypeError('x is not a function'))).toBeNull()
 })
