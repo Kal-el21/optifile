@@ -71,7 +71,7 @@ export const id = {
   'batch.pickHint': 'File yang sudah muat tanpa mengubah tampilan tetap seperti aslinya.',
   'batch.version': 'Versi {name}',
   'batch.mark.lowQuality': 'kualitas rendah',
-  'batch.mark.textLost': 'teks tidak bisa disalin',
+  'batch.mark.textLost': 'teks tidak bisa dicari atau disalin',
   'batch.fallback': 'Versi lain dipakai karena versi {kind} tidak ada untuk file ini.',
   'batch.waiting': 'Menunggu giliran',
   'batch.itemWorking': 'Sedang diperkecil…',
@@ -88,6 +88,7 @@ export const id = {
   'card.forcedName': 'Dipaksa muat',
   'card.forced': 'kualitas rendah, periksa tulisannya dulu',
   'warn.smallestReadable': 'Ukuran terkecil yang masih terbaca {size}. Kalau dipaksa di bawah {target}, tulisan bisa buram.',
+  'warn.smallestReadableTextLost': 'Ukuran terkecil yang masih terbaca {size}, tapi hanya kalau halaman dijadikan gambar, sehingga teks tidak bisa lagi dicari atau disalin. Kalau dipaksa di bawah {target}, tulisan bisa buram.',
   'busy.compressing': 'Sedang memperkecil…',
   'busy.cancel': 'Batalkan',
 
@@ -102,7 +103,7 @@ export const id = {
   'kind.whitened': 'Latar diputihkan',
   'kind.whitened.hint': 'bayangan dan warna kertas hilang',
   'kind.rasterized': 'Jadi gambar',
-  'kind.rasterized.hint': 'teks tidak bisa lagi disalin dan dibaca sistem lamaran kerja',
+  'kind.rasterized.hint': 'teks tidak bisa lagi dicari, disalin, atau dibaca sistem lamaran kerja',
 
   'error.corrupt': 'File ini rusak atau tidak lengkap, jadi tidak bisa dibuka. Coba unduh atau simpan ulang filenya, lalu pilih lagi.',
   'error.encrypted': 'PDF ini dikunci kata sandi. Buka kuncinya dulu di aplikasi PDF, lalu pilih lagi.',
@@ -127,7 +128,7 @@ export const id = {
   'note.resized': 'Gambar diperkecil, jadi detail halus berkurang saat diperbesar.',
   'note.maybe-truncated': 'Foto ini mungkin tidak lengkap. Periksa bagian bawahnya sebelum mengunggah.',
   'note.opened-smaller': 'Foto ini sangat besar (lebih dari 50 megapiksel), jadi dibuka dalam ukuran sekitar 16 megapiksel. Hasilnya tetap tajam untuk dikirim ke portal.',
-  'note.text-lost': 'Teks tidak bisa lagi disalin dan dibaca sistem lamaran kerja. Jangan dipakai untuk CV atau lamaran.',
+  'note.text-lost': 'Teks tidak bisa lagi dicari atau disalin, dan tidak terbaca sistem lamaran kerja. Jangan dipakai untuk CV atau lamaran.',
   'note.photos-only': 'Hanya gambar yang diubah warnanya. Tulisan tetap seperti aslinya.',
 
   'tool.busy': 'Sedang memproses…',

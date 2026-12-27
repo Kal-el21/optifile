@@ -16,7 +16,7 @@ import { encodeImage } from '../../../src/engine/image/codec'
 import * as ops from '../../../src/engine/image/ops'
 import { isFewColors, resize, scaleToMaxDpi } from '../../../src/engine/image/ops'
 import { EngineError, type RawImage } from '../../../src/engine/types'
-import { makePhoto, makeQrImage, makeScanPdf, makeSharedImagePdf, makeSignedPdf, makeTextPdf, makePdfWithExifJpeg } from '../../fixtures'
+import { makePhoto, makeQrImage, makeScanPdf, makeSharedImagePdf, makeSignedPdf, makeTextPdf, makePdfWithExifJpeg, makeBookCmykPdf } from '../../fixtures'
 
 async function textOf(bytes: Uint8Array, page = 0): Promise<string> {
   const pdf = await loadPdfjs(bytes)
@@ -165,6 +165,29 @@ describe('compressPdf', () => {
     expect([out.getPageCount(), out.getTitle()]).toEqual([1, 'Lamaran kerja'])
     expect(r.candidates[0].bytes.length).toBeLessThanOrEqual(100 * 1024)
   })
+
+  // Halaman buku dengan gambar yang tidak bisa dikecilkan mesin: kualitas 70 terlalu besar (~357 KB), jadi versi
+  // halaman jadi gambar harus mencari kualitas lebih rendah (sampai MIN_JPEG_QUALITY) sebelum menyerah.
+  it('halaman buku: versi rasterized mencari kualitas lebih rendah sampai muat', async () => {
+    const pdf = await makeBookCmykPdf()
+    const r = await compressPdf(pdf, { targetBytes: 300 * 1024, stripMetadata: true, allowSignedOrPdfa: false })
+    const c = r.candidates.find((x) => x.kind === 'rasterized')
+    expect(c, JSON.stringify(r.candidates.map((x) => [x.kind, x.bytes.length]))).toBeDefined()
+    expect(c!.bytes.length).toBeLessThanOrEqual(300 * 1024)
+    expect(c!.readable).toBe(true)
+    expect(c!.notes).toEqual(expect.arrayContaining(['text-lost', 'below-preferred-quality']))
+  }, 300_000)
+
+  // Target terlalu kecil bahkan untuk versi rasterized: saran "terkecil terbaca" harus memakai ukuran rasterized
+  // (kualitas 40) yang jauh lebih kecil dari file asli, dan memberi tahu bahwa teksnya ikut hilang.
+  it('halaman buku, target terlalu kecil: terkecil terbaca memakai versi rasterized dan ditandai teks hilang', async () => {
+    const pdf = await makeBookCmykPdf()
+    const r = await compressPdf(pdf, { targetBytes: 50 * 1024, stripMetadata: true, allowSignedOrPdfa: false })
+    expect(r.candidates.filter((c) => c.readable)).toEqual([])
+    expect(r.smallestReadableBytes).toBeGreaterThan(50 * 1024)
+    expect(r.smallestReadableBytes).toBeLessThan(pdf.length / 2)
+    expect(r.smallestReadableTextLost).toBe(true)
+  }, 300_000)
 
   it('halaman teks A0: render dibatasi di bawah batas terbaca, jadi tidak ada versi rasterized yang "terbaca"', async () => {
     const doc = await PDFDocument.create()
@@ -531,8 +554,9 @@ describe('perbaikan tinjauan akhir', () => {
     try {
       // Target ini memaksa jalur versi paksa (s > 1), tempat dpi berubah tiap langkah.
       await compressPdf(pdf, { targetBytes: Math.round(pdf.length * 0.11), stripMetadata: true, allowSignedOrPdfa: false })
-      // Satu gambar: abu-abu cukup dibuat sekali per pergantian mode, bukan per dpi.
-      expect(spy.mock.calls.length).toBeLessThanOrEqual(3)
+      // Satu gambar: abu-abu cukup dibuat sekali per pergantian mode, bukan per dpi. Render halaman versi
+      // rasterized (600x800 pt di 150 dpi = 1250 px) juga memanggil toGray, tapi bukan olahan gambar.
+      expect(spy.mock.calls.filter(([img]) => img.width < 1250).length).toBeLessThanOrEqual(3)
     } finally {
       spy.mockRestore()
     }

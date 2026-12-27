@@ -24,6 +24,7 @@ export type CompressResult = {
   original: number
   candidates: Candidate[]
   smallestReadableBytes: number | null
+  smallestReadableTextLost?: boolean
   info?: PdfInfo
   skipped?: { reason: SkipReason; count: number }[]
 }

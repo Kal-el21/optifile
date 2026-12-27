@@ -11,6 +11,8 @@ import {
   pushGraphicsState,
   setTextRenderingMode,
   TextRenderingMode,
+  concatTransformationMatrix,
+  drawObject,
 } from '@cantoo/pdf-lib'
 import { zlibSync } from 'fflate'
 import { encodeImage } from '../src/engine/image/codec'
@@ -457,3 +459,22 @@ export async function makePdfWithExifJpeg(sidePx: number, filterAsArray = false)
   }
   return doc.save({ useObjectStreams: false })
 }
+
+// Halaman mirip buku cetak: teks padat + gambar CMYK berderau (dilewati mesin sebagai 'unsupported-colorspace'),
+// jadi satu-satunya cara mengecilkannya adalah versi halaman jadi gambar.
+export async function makeBookCmykPdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([595, 842])
+  const n = 700
+  const raw = new Uint8Array(n * n * 4)
+  let x = 1
+  for (let i = 0; i < raw.length; i++) raw[i] = (x = (Math.imul(x, 1103515245) + 12345) >>> 0) >>> 24
+  const img = doc.context.register(doc.context.flateStream(raw, { Type: 'XObject', Subtype: 'Image', Width: n, Height: n, ColorSpace: 'DeviceCMYK', BitsPerComponent: 8 }))
+  const name = page.node.newXObject('ImC', img)
+  page.pushOperators(pushGraphicsState(), concatTransformationMatrix(300, 0, 0, 300, 150, 300), drawObject(name), popGraphicsState())
+  const font = await doc.embedFont(StandardFonts.TimesRoman)
+  const line = 'Pada suatu pagi yang cerah, para murid berkumpul di halaman sekolah untuk mendengarkan pengumuman tentang lomba membaca.'
+  for (let y = 800; y > 40; y -= 11) page.drawText(line, { x: 40, y, size: 9, font })
+  return doc.save()
+}
+

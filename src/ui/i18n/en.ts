@@ -73,7 +73,7 @@ export const en: Record<keyof typeof id, string> = {
   'batch.pickHint': 'Files that already fit without changing how they look stay as they are.',
   'batch.version': 'Version of {name}',
   'batch.mark.lowQuality': 'low quality',
-  'batch.mark.textLost': 'text can no longer be copied',
+  'batch.mark.textLost': 'text can no longer be searched or copied',
   'batch.fallback': 'Another version is used because this file has no {kind} version.',
   'batch.waiting': 'Waiting',
   'batch.itemWorking': 'Shrinking…',
@@ -90,6 +90,7 @@ export const en: Record<keyof typeof id, string> = {
   'card.forcedName': 'Forced to fit',
   'card.forced': 'low quality, check the text first',
   'warn.smallestReadable': 'The smallest size that stays readable is {size}. Forcing it under {target} can blur the text.',
+  'warn.smallestReadableTextLost': 'The smallest size that stays readable is {size}, but only if the page is turned into an image, so the text can no longer be searched or copied. Forcing it under {target} can blur the text.',
   'busy.compressing': 'Shrinking…',
   'busy.cancel': 'Cancel',
 
@@ -104,7 +105,7 @@ export const en: Record<keyof typeof id, string> = {
   'kind.whitened': 'White background',
   'kind.whitened.hint': 'shadows and paper tint removed',
   'kind.rasterized': 'Turned into an image',
-  'kind.rasterized.hint': 'text can no longer be copied or read by job application systems',
+  'kind.rasterized.hint': 'text can no longer be searched, copied, or read by job application systems',
 
   'error.corrupt': 'This file is damaged or incomplete, so it cannot be opened. Download or save it again, then pick it again.',
   'error.encrypted': 'This PDF is locked with a password. Unlock it in a PDF app first, then pick it again.',
@@ -129,7 +130,7 @@ export const en: Record<keyof typeof id, string> = {
   'note.resized': 'Images were scaled down, so fine detail is lost when zoomed in.',
   'note.maybe-truncated': 'This photo may be incomplete. Check the bottom of it before uploading.',
   'note.opened-smaller': 'This photo is very large (over 50 megapixels), so it was opened at about 16 megapixels. The result is still sharp enough for a portal.',
-  'note.text-lost': 'The text can no longer be copied or read by job application systems. Do not use it for a CV or job application.',
+  'note.text-lost': 'The text can no longer be searched or copied, and job application systems cannot read it. Do not use it for a CV or job application.',
   'note.photos-only': 'Only the images changed color. The text stays as it was.',
 
   'tool.busy': 'Working…',

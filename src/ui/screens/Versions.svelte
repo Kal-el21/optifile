@@ -19,6 +19,8 @@
   const file = flow.files[0]
   const list = versionList(r.candidates)
   const forcedOnly = list.length > 0 && r.candidates[list[0]].forced
+  // Terkecil terbaca dari versi halaman jadi gambar: sebutkan bahwa teksnya tidak bisa dicari/disalin lagi.
+  const smallestKey = r.smallestReadableTextLost ? 'warn.smallestReadableTextLost' : 'warn.smallestReadable'
   const rec = recommended(r.candidates)
   const sel = $derived(r.candidates[flow.selected])
   let thumbs = $state<Record<number, string>>({})
@@ -55,16 +57,16 @@
   <Gauge bytes={r.original} limitBytes={target} />
   {#if !list.length}
     <h1 class="step-title" tabindex="-1">{t('versions.none', { target: fmt(target) })}</h1>
-    {#if r.smallestReadableBytes}<Note>{t('warn.smallestReadable', { size: fmt(r.smallestReadableBytes), target: fmt(target) })}</Note>{/if}
+    {#if r.smallestReadableBytes}<Note>{t(smallestKey, { size: fmt(r.smallestReadableBytes), target: fmt(target) })}</Note>{/if}
   {:else if forcedOnly}
     <h1 class="vh" tabindex="-1">{t('versions.legend')}</h1>
-    {#if r.smallestReadableBytes}<Note>{t('warn.smallestReadable', { size: fmt(r.smallestReadableBytes), target: fmt(target) })}</Note>{/if}
+    {#if r.smallestReadableBytes}<Note>{t(smallestKey, { size: fmt(r.smallestReadableBytes), target: fmt(target) })}</Note>{/if}
   {:else}
     <h1 class="intro" tabindex="-1">{t('versions.intro', { target: fmt(target) })}</h1>
   {/if}
   <ResultNotes notes={list.flatMap((i) => r.candidates[i].notes)} only={['maybe-truncated', 'alpha-flattened', 'opened-smaller']} skipped={r.skipped} />
   {#if forcedOnly && r.smallestReadableBytes}
-    <VersionCard kind="gray" title={t('card.readableName')} bytes={r.smallestReadableBytes} limitBytes={target} notes={[]} forced={false} readable />
+    <VersionCard kind={r.smallestReadableTextLost ? 'rasterized' : 'gray'} title={t('card.readableName')} bytes={r.smallestReadableBytes} limitBytes={target} notes={[]} forced={false} readable />
   {/if}
   {#if list.length}
     <fieldset class="list">
