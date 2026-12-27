@@ -263,7 +263,24 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
   if (candidates.length) return result(candidates)
 
   if (info.pages.includes('text')) {
-    const r = await rasterize(bytes, info, opts.stripMetadata, plans.some((p) => p.scan) ? await build('gray', () => 1) : null)
+    const gray = plans.some((p) => p.scan) ? await build('gray', () => 1) : null
+    const at = (q: number) => rasterize(bytes, info, opts.stripMetadata, gray, q)
+    // Kualitas tertinggi yang muat, dicari di [MIN_JPEG_QUALITY, PREFERRED_JPEG_QUALITY] seperti versi lain.
+    // Catatan: tiap percobaan merender ulang halaman (memori tetap satu halaman); maksimal 4 render.
+    let r = await at(PREFERRED_JPEG_QUALITY)
+    if (r && r.bytes.length > max) {
+      const low = await at(MIN_JPEG_QUALITY)
+      if (low && low.bytes.length <= max) {
+        let [lo, hi] = [MIN_JPEG_QUALITY, PREFERRED_JPEG_QUALITY]
+        r = low
+        for (let i = 0; i < 2 && hi - lo > 5; i++) {
+          const mid = Math.round((lo + hi) / 2)
+          const m = await at(mid)
+          if (m && m.bytes.length <= max) (r = m), (lo = mid)
+          else hi = mid
+        }
+      } else r = null
+    }
     if (r && r.bytes.length <= max && (await check(r, { ...expect, textPages: [] })).ok) return result([make('rasterized', r, false, ['text-lost'])])
   }
 
@@ -284,8 +301,8 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
   return result(candidates, smallest)
 }
 
-// Halaman teks dirender abu-abu di FLOOR_DPI_TEXT_IMAGE; halaman scan diambil dari hasil 'gray'.
-async function rasterize(original: Uint8Array, info: PdfInfo, strip: boolean, gray: Built | null): Promise<Built | null> {
+// Halaman teks dirender abu-abu di FLOOR_DPI_TEXT_IMAGE dengan kualitas q; halaman scan diambil dari hasil 'gray'.
+async function rasterize(original: Uint8Array, info: PdfInfo, strip: boolean, gray: Built | null, q: number): Promise<Built | null> {
   if (gray && !(await decodesBack(gray.bytes, gray.written))) return null
   const src = await loadDoc(gray?.bytes ?? original)
   const out = await PDFDocument.create({ updateMetadata: false })
@@ -306,7 +323,7 @@ async function rasterize(original: Uint8Array, info: PdfInfo, strip: boolean, gr
       const img = toGray(await renderPage(pdf, i, FLOOR_DPI_TEXT_IMAGE))
       // Halaman yang terlalu besar tidak bisa dijadikan gambar yang masih terbaca: lebih baik tidak ada versi ini.
       if (img.width < Math.floor((w / 72) * FLOOR_DPI_TEXT_IMAGE)) return null
-      const jpg = await out.embedJpg(await encodeGrayJpeg(img, PREFERRED_JPEG_QUALITY))
+      const jpg = await out.embedJpg(await encodeGrayJpeg(img, q))
       out.addPage([w, h]).drawImage(jpg, { x: 0, y: 0, width: w, height: h })
       written.push({ ref: jpg.ref, width: img.width, height: img.height })
     }
@@ -323,5 +340,5 @@ async function rasterize(original: Uint8Array, info: PdfInfo, strip: boolean, gr
   const saved = await savePdf(out)
   // Rujukan lain (kunci yang tidak diputus) masih bisa menyeret halaman teks asli: lebih baik tanpa versi ini.
   if (!(await noStrayPages(saved))) return null
-  return { bytes: saved, written, minQ: Math.min(gray?.minQ ?? Infinity, PREFERRED_JPEG_QUALITY), resized: true }
+  return { bytes: saved, written, minQ: Math.min(gray?.minQ ?? Infinity, q), resized: true }
 }
