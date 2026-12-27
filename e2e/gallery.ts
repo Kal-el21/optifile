@@ -56,6 +56,7 @@ app.append(hasil)
 mount(Gauge, { target: hasil, props: { bytes: 186 * KB, limitBytes: 200 * KB, scaleBytes: 1887437 } })
 
 add(Note, { children: text(t('warn.smallestReadable', { size: '260 KB', target: '200 KB' })) })
+add(Note, { children: text(t('warn.smallestReadableTextLost', { size: '260 KB', target: '200 KB' })) })
 
 const card = { limitBytes: 200 * KB, notes: [], forced: false, readable: true, selected: false, name: 'versi', onselect: noop }
 add(VersionCard, { ...card, kind: 'color', bytes: 186 * KB, thumb: thumb('#b9cfe4'), selected: true })

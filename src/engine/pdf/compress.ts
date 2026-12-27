@@ -20,6 +20,8 @@ export type PdfCompressResult = {
   original: number
   candidates: Candidate[]
   smallestReadableBytes: number | null
+  // true: ukuran terkecil terbaca berasal dari versi halaman jadi gambar (teks tidak bisa dicari/disalin lagi).
+  smallestReadableTextLost?: boolean
   skipped: { reason: SkipReason; count: number }[]
 }
 
@@ -193,8 +195,8 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
     notes: [...extra, ...((kind === 'gray' || kind === 'bw') && info.pages.includes('text') ? ['photos-only' as const] : []), ...(b.resized ? ['resized' as const] : []),
       ...(b.minQ < Infinity ? [`q:${b.minQ}` as const] : []), ...(b.minQ < PREFERRED_JPEG_QUALITY ? ['below-preferred-quality' as const] : [])],
   })
-  const result = (candidates: Candidate[], smallestReadableBytes: number | null = null): PdfCompressResult => ({
-    info, original: bytes.length, candidates, smallestReadableBytes, skipped: [...skipCount].map(([reason, count]) => ({ reason, count })),
+  const result = (candidates: Candidate[], smallestReadableBytes: number | null = null, smallestReadableTextLost = false): PdfCompressResult => ({
+    info, original: bytes.length, candidates, smallestReadableBytes, ...(smallestReadableTextLost && { smallestReadableTextLost }), skipped: [...skipCount].map(([reason, count]) => ({ reason, count })),
   })
 
   // Langkah otomatis (s = 0)
@@ -262,6 +264,8 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
   }
   if (candidates.length) return result(candidates)
 
+  // Versi rasterized kualitas terendah yang tidak muat: ukurannya ikut dihitung sebagai "terkecil terbaca".
+  let rasterLow: Built | null = null
   if (info.pages.includes('text')) {
     const gray = plans.some((p) => p.scan) ? await build('gray', () => 1) : null
     const at = (q: number) => rasterize(bytes, info, opts.stripMetadata, gray, q)
@@ -279,13 +283,14 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
           if (m && m.bytes.length <= max) (r = m), (lo = mid)
           else hi = mid
         }
-      } else r = null
+      } else (rasterLow = low), (r = null)
     }
     if (r && r.bytes.length <= max && (await check(r, { ...expect, textPages: [] })).ok) return result([make('rasterized', r, false, ['text-lost'])])
   }
 
   // Ukuran terkecil yang benar-benar terbaca: hanya hasil s = 1 yang lolos pemeriksaan (selalu > target).
   let smallest: number | null = null
+  let textLost = false
   for (const t of overTarget.sort((a, b) => a.size - b.size)) {
     const again = await build(t.kind, () => 1)
     if ((await check(again, expect)).ok) {
@@ -294,11 +299,17 @@ export async function compressPdf(bytes: Uint8Array, opts: PdfCompressOptions): 
     }
   }
 
+  if (rasterLow && (smallest === null || rasterLow.bytes.length < smallest) && (await check(rasterLow, { ...expect, textPages: [] })).ok) {
+    smallest = rasterLow.bytes.length
+    textLost = true
+  }
+  rasterLow = null
+
   // Versi paksa: melewati batas terbaca (s > 1) sampai 50 dpi / kualitas 20. Hanya kalau benar-benar
   // mengubah gambar dan muat di target; kalau tidak, tidak ada kandidat paksa.
   const { b } = await search('gray', 1, 2)
   if (b.written.length && b.bytes.length <= max && (await check(b, expect)).ok) push(make('gray', b, true))
-  return result(candidates, smallest)
+  return result(candidates, smallest, textLost)
 }
 
 // Halaman teks dirender abu-abu di FLOOR_DPI_TEXT_IMAGE dengan kualitas q; halaman scan diambil dari hasil 'gray'.

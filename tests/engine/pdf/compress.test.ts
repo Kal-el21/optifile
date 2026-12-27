@@ -178,6 +178,17 @@ describe('compressPdf', () => {
     expect(c!.notes).toEqual(expect.arrayContaining(['text-lost', 'below-preferred-quality']))
   }, 300_000)
 
+  // Target terlalu kecil bahkan untuk versi rasterized: saran "terkecil terbaca" harus memakai ukuran rasterized
+  // (kualitas 40) yang jauh lebih kecil dari file asli, dan memberi tahu bahwa teksnya ikut hilang.
+  it('halaman buku, target terlalu kecil: terkecil terbaca memakai versi rasterized dan ditandai teks hilang', async () => {
+    const pdf = await makeBookCmykPdf()
+    const r = await compressPdf(pdf, { targetBytes: 50 * 1024, stripMetadata: true, allowSignedOrPdfa: false })
+    expect(r.candidates.filter((c) => c.readable)).toEqual([])
+    expect(r.smallestReadableBytes).toBeGreaterThan(50 * 1024)
+    expect(r.smallestReadableBytes).toBeLessThan(pdf.length / 2)
+    expect(r.smallestReadableTextLost).toBe(true)
+  }, 300_000)
+
   it('halaman teks A0: render dibatasi di bawah batas terbaca, jadi tidak ada versi rasterized yang "terbaca"', async () => {
     const doc = await PDFDocument.create()
     const font = await doc.embedFont(StandardFonts.Helvetica)
