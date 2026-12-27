@@ -25,6 +25,14 @@ export function errorKey(code: EngineErrorCode | 'internal', message?: string): 
   return (ERROR_CODES as readonly unknown[]).includes(code) ? `error.${code}` : 'error.internal'
 }
 
+// Pesan asli dari browser/library untuk "Detail teknis", atau null kalau pesannya hanya kode atau alasan yang
+// sudah punya teks sendiri. Dipotong supaya tidak memenuhi layar; nama file tidak pernah masuk ke mesin.
+export function errorDetail(code: string, message: string | undefined): string | null {
+  const m = message?.trim()
+  if (!m || m === code || (UNSUPPORTED_REASONS as readonly string[]).includes(m)) return null
+  return m.length > 150 ? m.slice(0, 149) + '…' : m
+}
+
 // Gabung dan atur halaman menolak PDF dengan 'unsupported' kalau isian formulir tidak bisa digambar ulang atau
 // halaman yang tersisa tidak bisa dipastikan bersih dari isi halaman yang dihapus. Mesin tidak membedakan keduanya
 // untuk pengguna, jadi pesannya satu yang mencakup kedua alasan.

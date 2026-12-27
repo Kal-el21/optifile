@@ -24,7 +24,11 @@ describe('toEngineError', () => {
     const e = toEngineError(new RangeError('Offset is outside the bounds of the DataView'))
     expect(e.code).toBe('corrupt')
     expect(e.message).toBe('Offset is outside the bounds of the DataView')
-    expect(code('bukan Error')).toBe('corrupt')
+    expect(code(42)).toBe('corrupt')
+    // jSquash/Emscripten: objek bukan Error, pesannya tetap dibawa untuk "Detail teknis".
+    const exit = toEngineError({ name: 'ExitStatus', message: 'Program terminated with exit(1)', status: 1 })
+    expect(exit.code).toBe('corrupt')
+    expect(exit.message).toBe('Program terminated with exit(1)')
   })
 
   it('EngineError diteruskan apa adanya', () => {

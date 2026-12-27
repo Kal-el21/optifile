@@ -18,10 +18,13 @@ const MEMORY = /out of memory|allocation failed|cannot allocate|could not alloca
 const ENGINE_LOAD = /failed to fetch|load failed|networkerror|importing a module script failed|fetching of the wasm failed/i
 export function toEngineError(e: unknown): EngineError {
   if (e instanceof EngineError) return e
-  const message = e instanceof Error ? e.message : undefined
-  const text = e instanceof Error ? `${e.name} ${e.message}` : ''
+  // Emscripten (jSquash) melempar objek bukan Error, mis. ExitStatus { name, message }: dibaca seperti Error.
+  const o = (typeof e === 'object' && e) || {}
+  const name = 'name' in o && typeof o.name === 'string' ? o.name : ''
+  const message = 'message' in o && typeof o.message === 'string' ? o.message : typeof e === 'string' ? e : undefined
+  const text = `${name} ${message ?? ''}`
   if (MEMORY.test(text)) return new EngineError('memory', message)
-  if (e instanceof Error && (e.name === 'CompileError' || e.name === 'LinkError' || ENGINE_LOAD.test(text))) return new EngineError('engine-load', message)
+  if (name === 'CompileError' || name === 'LinkError' || ENGINE_LOAD.test(text)) return new EngineError('engine-load', message)
   return new EngineError('corrupt', message)
 }
 
