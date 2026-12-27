@@ -114,6 +114,9 @@ export const en: Record<keyof typeof id, string> = {
   'error.unsupported.jpeg-cmyk': 'This photo uses print-shop colors that cannot be read yet. Save it again as a regular JPG or PNG, then pick it again.',
   'error.unsupported.signed-or-pdfa': 'This PDF has a digital signature or is an archive PDF. Shrinking it would break the signature or archive format. Ask the sender for an unsigned copy, or ask the portal whether you can upload the original file.',
   'error.verify-failed': 'The result failed the final check, so it is not offered. Your original file is unchanged. Try again with another option.',
+  'error.detail': 'Technical details',
+  'error.memory': 'Your phone does not have enough memory for this file. Close other apps, or try a smaller file.',
+  'error.engine-load': 'Part of the app failed to load. Check your internet connection, then reload the page.',
   'error.internal': 'Processing stopped halfway, possibly because the phone ran out of memory. Close other apps, then try again.',
 
   'skip.bilevel': 'black-and-white images that are already small',

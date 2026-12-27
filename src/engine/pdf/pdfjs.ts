@@ -1,5 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
-import { EngineError } from '../types'
+import { EngineError, toEngineError } from '../types'
 
 // Pabrik canvas untuk Worker (tanpa DOM): semua canvas sementara pdf.js dibuat dari OffscreenCanvas.
 class OffscreenCanvasFactory {
@@ -73,7 +73,7 @@ export async function loadPdfjs(bytes: Uint8Array): Promise<PDFDocumentProxy> {
   } catch (e) {
     await task.destroy().catch(() => {}) // lepas worker kalau gagal dibuka
     if (e instanceof pdfjs.PasswordException) throw new EngineError('encrypted')
-    throw new EngineError('corrupt', e instanceof Error ? e.message : undefined)
+    throw toEngineError(e)
   }
 }
 

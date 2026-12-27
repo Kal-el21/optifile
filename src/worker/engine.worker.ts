@@ -4,7 +4,7 @@ import { compressPdf } from '../engine/pdf/compress'
 import { inspectPdf } from '../engine/pdf/inspect'
 import { arrangePages, imagesToPdf, mergePdfs, pdfPageCount, pdfToImages, splitPages } from '../engine/pdf/tools'
 import { sniff } from '../engine/sniff'
-import { EngineError } from '../engine/types'
+import { EngineError, failureKind } from '../engine/types'
 import { zipFiles } from '../engine/zip'
 import { transferables, type Request, type Response } from './protocol'
 
@@ -36,7 +36,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
   } catch (err) {
     res = err instanceof EngineError
       ? { id, ok: false, code: err.code, message: err.message }
-      : { id, ok: false, code: 'internal', message: err instanceof Error ? err.message : String(err) }
+      : { id, ok: false, code: failureKind(err) ?? 'internal', message: err instanceof Error ? err.message : String(err) }
   }
   try {
     self.postMessage(res, { transfer: res.ok ? transferables(res.value) : [] })

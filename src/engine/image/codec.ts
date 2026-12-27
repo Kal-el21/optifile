@@ -8,7 +8,7 @@ import decodeAvif from '@jsquash/avif/decode.js'
 import encodeAvif from '@jsquash/avif/encode.js'
 import { MAX_DECODE_PIXELS, MAX_SOURCE_PIXELS, REDUCED_DECODE_PIXELS } from '../config'
 import { sniff } from '../sniff'
-import { EngineError, type RawImage } from '../types'
+import { EngineError, toEngineError, type RawImage } from '../types'
 
 type Orientation = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
 
@@ -357,8 +357,7 @@ export async function decodeImage(bytes: Uint8Array): Promise<RawImage> {
     checkPixels(img) // HEIC dan AVIF: ukuran baru diketahui sesudah decode
     return img
   } catch (e) {
-    if (e instanceof EngineError) throw e
-    throw new EngineError('corrupt', e instanceof Error ? e.message : undefined)
+    throw toEngineError(e)
   }
 }
 

@@ -1,7 +1,7 @@
 import { PDFDict, PDFDocument, PDFName, PDFSignature } from '@cantoo/pdf-lib'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { SCAN_IMAGE_COVERAGE } from '../config'
-import { EngineError } from '../types'
+import { EngineError, toEngineError } from '../types'
 import { IDENTITY, mul, type Matrix } from './content'
 import { loadOps, loadPdfjs } from './pdfjs'
 
@@ -121,8 +121,7 @@ export async function inspectPdf(bytes: Uint8Array): Promise<PdfInfo> {
     }
     return { pageCount: pdf.numPages, signed: await detectSigned(bytes), pdfa: await detectPdfA(pdf), pages, hasText }
   } catch (e) {
-    if (e instanceof EngineError) throw e
-    throw new EngineError('corrupt', e instanceof Error ? e.message : undefined)
+    throw toEngineError(e)
   } finally {
     await pdf.loadingTask.destroy()
   }
